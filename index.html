@@ -216,6 +216,16 @@
   .writer-box select { width: 100%; font-weight: 700; }
   .writer-box.need select { border-color: #c2410c; background: #fff4ec; color: #9a3412; }
   .writer-box .writer-note { display: block; font-size: .74rem; color: var(--muted); margin-top: 2px; }
+  .writer-recent { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .writer-recent[hidden] { display: none; }
+  .writer-chip { font: inherit; font-size: .8rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line, #ddd); background: var(--surface); color: inherit; cursor: pointer; }
+  .writer-chip .k { font-size: .68rem; color: var(--muted); margin-right: 3px; }
+  .writer-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+  .writer-chip[aria-pressed="true"] .k { color: inherit; opacity: .8; }
+  .writer-hint { display: block; font-size: .78rem; margin-top: 4px; padding: 4px 8px; border-radius: 6px; background: var(--accent-soft, #e3ede9); }
+  .writer-hint.warn { background: #fff4ec; color: #9a3412; }
+  .writer-hint[hidden] { display: none; }
+  .writer-hint button { font: inherit; font-size: .76rem; margin-left: 6px; padding: 1px 8px; border-radius: 6px; border: 1px solid currentColor; background: transparent; color: inherit; cursor: pointer; }
   .chip-case { background: var(--surface-2); color: var(--ink); border: 1px dashed var(--muted); }
   .chip-imported { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
   .tag-btn { font-size: .76rem; font-weight: 700; padding: 6px 11px; border-radius: 999px; background: var(--surface); color: var(--muted); border: 1px solid var(--line); }
@@ -948,8 +958,10 @@
     <div class="draft-note" id="draftNote" role="status" hidden></div>
     <div class="writer-box" id="writerBox" hidden>
       <label class="hint" for="writerSelect">記入者（だれが書いたか）</label>
-      <select id="writerSelect"></select>
-      <span class="writer-note">共有アカウントで入力するときは、記入者を選ばないと記録できません。何も入力しないまま15分たつと空に戻ります。</span>
+      <select id="writerSelect" title="Alt＋W でここへ。続けて 1〜5 で最近の人を選べます"></select>
+      <div class="writer-recent" id="writerRecent" hidden></div>
+      <span class="writer-hint" id="writerHint" role="status" hidden></span>
+      <span class="writer-note">選ばないと記録できません（本文にサインがあれば自動で選びます）。何も入力しないまま15分たつと空に戻ります。Alt＋W → 1〜5 で最近の人。</span>
     </div>
     <div class="field-row">
       <div>
@@ -1091,7 +1103,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mx8qkv4x';
+  var APP_BUILD = 'mxh7t2vd';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1153,6 +1165,8 @@
     targetSelect: document.getElementById('targetSelect'),
     writerBox: document.getElementById('writerBox'),
     writerSelect: document.getElementById('writerSelect'),
+    writerRecent: document.getElementById('writerRecent'),
+    writerHint: document.getElementById('writerHint'),
     timeInput: document.getElementById('timeInput'),
     contentInput: document.getElementById('contentInput'),
     draftNote: document.getElementById('draftNote'),
@@ -2197,6 +2211,7 @@
       el.timeInput.focus();
       return;
     }
+    if (isSharedAccount() && !currentWriter()) applyWriterFromSign(true); // 空なら、本文のサインから選ぶ
     var writer = currentWriter();
     if (isSharedAccount() && !writer) {
       el.writerBox.classList.add('need');
@@ -2223,7 +2238,7 @@
     var kase = readCaseSelect(el.caseSelect);
     op.payload.caseMajor = kase[0];
     op.payload.caseMinor = kase[1];
-    if (writer) { op.payload.writerEmail = writer; saveWriter(writer); } // 続けて書くときのため、選んだ記入者を覚え直す
+    if (writer) { op.payload.writerEmail = writer; saveWriter(writer); pushRecentWriter(writer); showWriterHint('', false); } // 続けて書くときのため、選んだ記入者を覚え直す
     fillCaseSelect(el.caseSelect); // 次の記録は「自動（タグから）」に戻す（タグを入れ直したあと renderComposeTags が表示を合わせる）
     composeImages = [];
     composeTags = (mtgMode.on && mtgTagAvailable()) ? [MTG_TAG] : []; // 朝MTGモード中は次の記録にもタグを付けておく
@@ -3092,6 +3107,124 @@
     if (!isSharedAccount()) return;
     fillWriterOptions(el.writerSelect, currentWriter() || loadWriter());
     el.writerBox.classList.toggle('need', !el.writerSelect.value);
+    renderRecentWriters();
+  }
+
+  // ---- 記入者をかんたんに選ぶ（2026-12-10）：A 最近の人ボタン／B 本文のサインから自動／C Alt＋W → 1〜5 ----
+  var WRITER_RECENT_KEY = 'srn.writerRecent'; // この端末で最近選ばれた記入者（新しい順・5人まで）
+  var WRITER_RECENT_MAX = 5;
+  function loadRecentWriters() {
+    try {
+      var a = JSON.parse(localStorage.getItem(WRITER_RECENT_KEY) || '[]');
+      return (Array.isArray(a) ? a : []).filter(function (e) { return writerChoices.some(function (c) { return c.email === e; }); }).slice(0, WRITER_RECENT_MAX);
+    } catch (e) { return []; }
+  }
+  function pushRecentWriter(email) {
+    if (!email) return;
+    var a = loadRecentWriters().filter(function (e) { return e !== email; });
+    a.unshift(email);
+    try { localStorage.setItem(WRITER_RECENT_KEY, JSON.stringify(a.slice(0, WRITER_RECENT_MAX))); } catch (e) { /* 覚えられなくても選択欄で選べる */ }
+    renderRecentWriters();
+  }
+  function renderRecentWriters() {
+    var list = isSharedAccount() ? loadRecentWriters() : [];
+    el.writerRecent.hidden = !list.length;
+    var cur = el.writerSelect.value;
+    el.writerRecent.innerHTML = list.map(function (e, i) {
+      return '<button type="button" class="writer-chip" data-writer="' + escapeHtml(e) + '" aria-pressed="' + (e === cur) + '" title="Alt＋W → ' + (i + 1) + '">' +
+        '<span class="k">' + (i + 1) + '</span>' + escapeHtml(writerNameOf(e)) + '</button>';
+    }).join('');
+  }
+  /** 記入者を決める（ボタン・ショートカット・サインから共通）。how はお知らせに出す言葉 */
+  function setWriter(email, how) {
+    if (!email) return;
+    el.writerSelect.value = email;
+    saveWriter(currentWriter());
+    el.writerBox.classList.toggle('need', !el.writerSelect.value);
+    renderRecentWriters();
+    clearError();
+    showWriterHint(how ? writerNameOf(email) + ' さん（' + how + '）' : '', false);
+  }
+  function showWriterHint(html, warn, isHtml) {
+    el.writerHint.hidden = !html;
+    el.writerHint.classList.toggle('warn', !!warn);
+    if (isHtml) el.writerHint.innerHTML = html; else el.writerHint.textContent = html || '';
+  }
+
+  // B：本文のサイン（1行目・最後の行・括弧の中が名前だけ。前の「記載者：」や後ろの「さん」は無視）から記入者を探す。
+  // 照合は Code.gs の kenbunResolveSign_ と同じ考え方（名字・下の名前・フルネーム・職員マスタのサイン、かなの違い・空白は無視）
+  var WRITER_SIGN_BRACKETS = [['＜', '＞'], ['<', '>'], ['（', '）'], ['(', ')'], ['「', '」'], ['『', '』'], ['[', ']'], ['［', '］'], ['【', '】']];
+  function signNorm(t) {
+    t = String(t || '');
+    try { t = t.normalize('NFKC'); } catch (e) { /* 古い端末でも空白の除去だけで比べる */ }
+    t = t.replace(/[\u30A1-\u30F6]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0x60); });
+    return t.replace(/[\s\u3000]/g, '');
+  }
+  function signToken(t) {
+    t = signNorm(t).replace(/^(記載者|記入者|記録者|担当者|担当|文責)[:：]?/, '');
+    for (var i = 0; i < 3; i++) {
+      var m = /(さん|記|より)$/.exec(t);
+      if (!m || m.index === 0) break;
+      t = t.slice(0, m.index);
+    }
+    return t;
+  }
+  var writerSignIndexCache = null, writerSignIndexFor = null;
+  function writerSignIndex() {
+    if (writerSignIndexFor === writerChoices && writerSignIndexCache) return writerSignIndexCache;
+    var keys = {};
+    var add = function (k, email) { if (!k) return; keys[k] = keys[k] || []; if (keys[k].indexOf(email) === -1) keys[k].push(email); };
+    writerChoices.forEach(function (c) {
+      var name = String(c.name || '').trim();
+      add(signNorm(name), c.email);
+      var parts = name.split(/[\s\u3000]+/);
+      if (parts.length >= 2) { add(signNorm(parts[0]), c.email); add(signNorm(parts.slice(1).join('')), c.email); }
+      (c.signs || []).forEach(function (x) { add(signToken(x), c.email); });
+    });
+    writerSignIndexFor = writerChoices; writerSignIndexCache = keys;
+    return keys;
+  }
+  /** 本文のサインから1人に決まれば { email, sign }、決まらなければ null */
+  function writerFromSign(content) {
+    var keys = writerSignIndex();
+    var lines = String(content || '').replace(/\r\n?/g, '\n').split('\n');
+    var filled = [];
+    lines.forEach(function (l, i) { if (l.trim()) filled.push(i); });
+    var found = [];
+    if (filled.length >= 2) [filled[0], filled[filled.length - 1]].forEach(function (li) {
+      var ids = keys[signToken(lines[li])];
+      if (ids) found.push({ ids: ids, text: lines[li].trim() });
+    });
+    lines.forEach(function (l) {
+      for (var p = 0; p < l.length; p++) {
+        var pair = null;
+        for (var b = 0; b < WRITER_SIGN_BRACKETS.length; b++) if (l.charAt(p) === WRITER_SIGN_BRACKETS[b][0]) { pair = WRITER_SIGN_BRACKETS[b]; break; }
+        if (!pair) continue;
+        var q = l.indexOf(pair[1], p + 1);
+        if (q === -1 || q - p > 30) continue;
+        var ids = keys[signToken(l.slice(p + 1, q))];
+        if (ids) { found.push({ ids: ids, text: l.slice(p, q + 1) }); p = q; }
+      }
+    });
+    var sure = [];
+    found.forEach(function (x) { if (x.ids.length === 1 && sure.indexOf(x.ids[0]) === -1) sure.push(x.ids[0]); });
+    if (sure.length !== 1) return null;
+    if (found.some(function (x) { return x.ids.indexOf(sure[0]) === -1; })) return null; // 違う人のサインが混ざっている
+    return { email: sure[0], sign: found.filter(function (x) { return x.ids.length === 1; })[0].text };
+  }
+  /** 記入者が空なら、本文のサインから選ぶ。選んでいるのにサインが別の人なら知らせる（変えるかは本人が決める） */
+  function applyWriterFromSign(onSubmit) {
+    if (!isSharedAccount()) return;
+    var hit = writerFromSign(el.contentInput.value);
+    var cur = currentWriter();
+    if (!hit) { if (!onSubmit && el.writerHint.classList.contains('warn')) showWriterHint('', false); return; }
+    if (!cur) { setWriter(hit.email, '本文のサイン「' + hit.sign + '」から選びました'); return; }
+    if (hit.email !== cur) {
+      showWriterHint(escapeHtml('本文のサイン「' + hit.sign + '」は ' + writerNameOf(hit.email) + ' さんです。記入者は ' + writerNameOf(cur) + ' さんになっています。') +
+        '<button type="button" data-writer-fix="' + escapeHtml(hit.email) + '">' + escapeHtml(writerNameOf(hit.email)) + ' さんにする</button>', true, true);
+    } else if (el.writerHint.classList.contains('warn')) {
+      showWriterHint('', false);
+    }
   }
   /** 何も入力しないまま15分たったら空に戻す（30秒ごと・画面に戻ったとき） */
   function checkWriterExpiry() {
@@ -3100,6 +3233,8 @@
       saveWriter('');
       el.writerSelect.value = '';
       el.writerBox.classList.add('need');
+      renderRecentWriters();
+      showWriterHint('', false);
       showToast('しばらく入力がなかったので、記入者を空に戻しました');
     }
   }
@@ -3110,12 +3245,49 @@
         saveWriter(currentWriter());
         el.writerBox.classList.toggle('need', !el.writerSelect.value);
         if (el.writerSelect.value) clearError();
+        renderRecentWriters();
+        showWriterHint('', false);
+        applyWriterFromSign(false); // 選び直した人とサインが違えば知らせる
       });
       // 書いている間は「入力している」とみなして、覚えている時間を延ばす
       var touch = function () { if (currentWriter() && Date.now() - writerTouchAt > 30000) saveWriter(currentWriter()); };
       el.contentInput.addEventListener('input', touch);
       el.targetSelect.addEventListener('change', touch);
       setInterval(checkWriterExpiry, 30000);
+      // A：最近の人ボタン
+      el.writerRecent.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-writer]');
+        if (b) { setWriter(b.getAttribute('data-writer'), ''); el.contentInput.focus(); }
+      });
+      // B：本文のサインと違うときの「○○さんにする」
+      el.writerHint.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-writer-fix]');
+        if (b) setWriter(b.getAttribute('data-writer-fix'), '本文のサインに合わせました');
+      });
+      var signTimer = null;
+      el.contentInput.addEventListener('input', function () {
+        clearTimeout(signTimer);
+        signTimer = setTimeout(function () { applyWriterFromSign(false); }, 500);
+      });
+      // C：記入者の欄で 1〜5 を押すと、最近の人の1〜5番目を選んで本文に戻る
+      el.writerSelect.addEventListener('keydown', function (e) {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
+        var m = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || '');
+        if (!m) return;
+        var list = loadRecentWriters(), email = list[Number(m[1]) - 1];
+        if (!email) return;
+        e.preventDefault();
+        setWriter(email, '');
+        el.contentInput.focus();
+      });
+      // C：Alt＋W で記入者の欄へ（共有アカウントのときだけ）
+      document.addEventListener('keydown', function (e) {
+        if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || e.code !== 'KeyW') return;
+        if (!isSharedAccount() || el.writerBox.hidden || appMode !== 'log') return;
+        e.preventDefault();
+        el.writerSelect.focus();
+        try { el.writerBox.scrollIntoView({ block: 'nearest' }); } catch (x) { /* 動かせなくても欄には移れる */ }
+      });
       document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkWriterExpiry(); });
     }
     renderWriterSelect();
