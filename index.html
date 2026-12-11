@@ -903,7 +903,7 @@
     <div class="mode-tabs" id="modeTabs" role="group" aria-label="表示の切り替え">
       <button type="button" class="mode-btn" id="modeDayBtn" aria-pressed="true" title="日ごと（Alt＋4）">日ごと</button>
       <button type="button" class="mode-btn" id="modeFilterBtn" aria-pressed="false" title="絞り込み・印刷（Alt＋5）">絞り込み・印刷</button>
-      <button type="button" class="mode-btn" id="digestOpenBtn" title="前日のプログラム参加と、前日の朝MTGのあと〜今の記録を、利用者ごとにまとめて見ます（Alt＋Q）">☀ 朝MTGまとめ</button>
+      <button type="button" class="mode-btn" id="digestOpenBtn" title="前日のプログラム参加と、前日の朝MTGのあと〜今の記録を、利用者ごとにまとめて見ます。パソコンでは別ウィンドウで開きます（Alt＋Q。開いていれば前に出します）">☀ 朝MTGまとめ</button>
     </div>
     <div class="mode-tabs transcribe-group" role="group" aria-label="転記モード">
       <button type="button" class="mode-btn" id="transcribeBtn" aria-pressed="false" title="入力欄を隠し、記録だけを細く表示します（福祉見聞録と並べて転記するとき用）">転記モード</button>
@@ -1158,7 +1158,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxia6lhd';
+  var APP_BUILD = 'mxie2yyp';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1393,9 +1393,12 @@
     if (typeof google !== 'undefined' && google.script && google.script.url) {
       google.script.url.getLocation(function (loc) {
         if (loc && loc.parameter && loc.parameter.transcribe === '1') enterPopout(loc.parameter.app);
+        if (loc && loc.parameter && loc.parameter.digest === '1') enterDigestWin();
       });
     } else if (/[?&]transcribe=1(&|$)/.test(location.search)) {
       enterPopout((/[?&]app=prog(&|$)/.test(location.search)) ? 'prog' : 'log');
+    } else if (/[?&]digest=1(&|$)/.test(location.search)) {
+      enterDigestWin();
     }
   }
 
@@ -2047,6 +2050,8 @@
     loadHandovers();
     if (data.programMembers) { progMembers = data.programMembers; progStaff = data.programStaff || []; progPersist(); }
     if (appMode === 'prog') { renderProgram(); progFlush(); progLoad(true).catch(function () { /* 表示は renderProgram が出す */ }); }
+    digestBooted = true; // ここからはサーバーに問い合わせられる（アプリ版はログインの確認が済んでいる）
+    if (isDigestWin && el.digestView.hidden) openDigest(); // 朝MTGまとめのウィンドウ
 
     if (!el.submitBtn.dataset.bound) {
       el.submitBtn.dataset.bound = '1';
@@ -4729,13 +4734,64 @@
   // 読むだけ（記録の編集・コメントは日ごとの画面で）。AIは使わない。
   var DIGEST_HOT_TAGS = ['翌日申し送り', '通院', '他者とのトラブル']; // 目立たせるタグ
   var DIGEST_GENERAL = /申し送り|業務連絡|全体/;                         // 利用者ではない対象者（いちばん上に出す）
-  var digest = { base: '', seq: 0 };
+  var digest = { base: '', seq: 0, loadedAt: 0 };
+  // パソコンでは別ウィンドウで開く（入力の画面と Alt＋Tab ですぐ切り替えられるように）。スマホは画面に重ねる
+  var isDigestWin = false;   // 「?digest=1」で開いた、朝MTGまとめのウィンドウか
+  var digestBooted = false;  // 初めの読み込み（onBootstrap）が済んだか
+  var digestWin = null;      // このウィンドウから開いた朝MTGまとめのウィンドウ
+  var DIGEST_WIN_KEY = 'srn.digestWin'; // ウィンドウの位置と大きさ（手で動かしたら、次からその位置で開く）
+  function digestUsesWindow() {
+    return !isDigestWin && !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches) && (screen.availWidth || 0) >= 900;
+  }
+  function openDigestWindow() {
+    if (digestWin && !digestWin.closed) { digestWin.focus(); return; }
+    var g = null;
+    try { g = JSON.parse(localStorage.getItem(DIGEST_WIN_KEY) || 'null'); } catch (e) { /* 覚えていなければ既定の位置 */ }
+    var w = g && g.w ? g.w : Math.min(1000, Math.round((screen.availWidth || 1280) * 0.55));
+    var h = g && g.h ? g.h : (screen.availHeight || 900);
+    var left = g && g.x !== undefined ? g.x : (screen.availLeft || 0);
+    var top = g && g.y !== undefined ? g.y : (screen.availTop || 0);
+    var isGoogle = typeof google !== 'undefined' && google.script;
+    var url = (isGoogle ? GOOGLE_APP_URL : location.origin + location.pathname) + '?digest=1';
+    digestWin = window.open(url, 'srn-digest', 'popup=yes,width=' + w + ',height=' + h + ',left=' + left + ',top=' + top);
+    if (digestWin) { digestWin.focus(); return; }
+    showError('朝MTGまとめのウィンドウを開けませんでした。アドレス欄の右に出るポップアップの表示を「許可」にしてください（今回はこの画面に重ねて出します）。');
+    openDigest();
+  }
+  /** 朝MTGまとめのボタン・Alt＋Q */
+  function toggleDigest() {
+    if (!el.digestView.hidden && !isDigestWin) { closeDigest(); return; }
+    if (digestUsesWindow()) openDigestWindow(); else openDigest();
+  }
+  function enterDigestWin() {
+    isDigestWin = true;
+    document.body.classList.add('digest-win');
+    document.title = '朝MTGまとめ｜ボヤージュ支援記録ノート';
+    document.getElementById('digestClose').textContent = 'ウィンドウを閉じる';
+    if (me && digestBooted) openDigest(); // まだなら、読み込みが済んだところ（onBootstrap）で開く
+    // 入力の画面から切り替えてきたら、30秒以上たっていれば読み直す（いま書いた記録も出す）
+    var refresh = function () {
+      if (!el.digestView.hidden && digest.base === localDateKey() && Date.now() - digest.loadedAt > 30000) loadDigest(true);
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
+    // 位置と大きさを覚える
+    var timer = null;
+    var save = function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        try { localStorage.setItem(DIGEST_WIN_KEY, JSON.stringify({ w: window.outerWidth, h: window.outerHeight, x: window.screenX, y: window.screenY })); } catch (e) { /* 覚えられなくても動作に影響なし */ }
+      }, 500);
+    };
+    window.addEventListener('resize', save);
+    window.addEventListener('beforeunload', save);
+  }
   function digestFromTime() { return pad2(Math.floor(MTG_AUTO_END / 60)) + ':' + pad2(MTG_AUTO_END % 60); }
 
   function initDigest() {
-    el.digestOpenBtn.addEventListener('click', openDigest);
+    el.digestOpenBtn.addEventListener('click', toggleDigest);
     document.getElementById('digestClose').addEventListener('click', closeDigest);
-    document.getElementById('digestReload').addEventListener('click', loadDigest);
+    document.getElementById('digestReload').addEventListener('click', function () { loadDigest(true); });
     document.getElementById('digestPrev').addEventListener('click', function () { digest.base = shiftDateKey(digest.base, -1); loadDigest(); });
     document.getElementById('digestNext').addEventListener('click', function () {
       if (digest.base >= localDateKey()) return;
@@ -4748,11 +4804,11 @@
       if (card) card.scrollIntoView({ block: 'start' });
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !el.digestView.hidden) { e.preventDefault(); closeDigest(); return; }
-      // Alt＋Q：朝MTGまとめを開く／閉じる
-      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.code === 'KeyQ' && me && !isNight()) {
+      if (e.key === 'Escape' && !el.digestView.hidden && !isDigestWin) { e.preventDefault(); closeDigest(); return; }
+      // Alt＋Q：朝MTGまとめを開く（パソコンは別ウィンドウ。開いていれば前に出す）／重ねて出しているときは閉じる
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.code === 'KeyQ' && me && !isNight() && !isDigestWin) {
         e.preventDefault();
-        if (el.digestView.hidden) openDigest(); else closeDigest();
+        toggleDigest();
       }
     });
   }
@@ -4764,22 +4820,26 @@
     loadDigest();
   }
   function closeDigest() {
+    if (isDigestWin) { window.close(); return; } // 朝MTGまとめのウィンドウは、ウィンドウごと閉じる
     el.digestView.hidden = true;
     document.body.classList.remove('digest-open');
     digest.seq++; // 読み込み中の結果は捨てる
   }
-  function loadDigest() {
+  function loadDigest(keepScroll) {
     var base = digest.base, prev = shiftDateKey(base, -1), seq = ++digest.seq, isToday = base === localDateKey();
+    var scrollTop = keepScroll === true ? el.digestBody.scrollTop : 0;
+    digest.loadedAt = Date.now();
     el.digestRange.textContent = monthDayLabel(prev) + '（' + '日月火水木金土'.charAt(new Date(prev.replace(/-/g, '/')).getDay()) + '）' + digestFromTime() + ' 〜 ' +
       (isToday ? '今' : monthDayLabel(base) + '（' + '日月火水木金土'.charAt(new Date(base.replace(/-/g, '/')).getDay()) + '）');
     document.getElementById('digestNext').disabled = isToday;
-    el.digestBody.innerHTML = '<p class="digest-sum">読み込み中…</p>';
+    if (keepScroll !== true) el.digestBody.innerHTML = '<p class="digest-sum">読み込み中…</p>';
     Promise.all([
       callServer('getProgram', { dateKey: prev, rev: '' }),
       callServer('searchRecords', { from: prev, to: base, excludeTag: MTG_TAG }, SEARCH_TIMEOUT_MS)
     ]).then(function (res) {
       if (seq !== digest.seq) return;
       renderDigest(prev, base, res[0] || {}, (res[1] && res[1].records) || [], !!(res[1] && res[1].truncated));
+      if (scrollTop) el.digestBody.scrollTop = scrollTop;
     }).catch(function (err) {
       if (seq !== digest.seq) return;
       el.digestBody.innerHTML = '<p class="digest-sum">読み込めませんでした。電波の良い場所で「↻ 読み直す」を押してください。' +
