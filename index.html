@@ -192,6 +192,24 @@
   .digest-nav { display: flex; align-items: center; gap: 4px; font-size: .86rem; }
   .digest-nav button, .digest-head .digest-btn { font: inherit; font-size: .84rem; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; }
   .digest-head .digest-close { margin-left: auto; font-weight: 700; }
+  .digest-range { font-size: .86rem; color: var(--muted); }
+  .digest-ctrl { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 6px 14px; border-bottom: 1px solid var(--line); background: var(--surface); font-size: .84rem; }
+  .digest-ctrl input[type="date"], .digest-ctrl select { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
+  .digest-ctrl select { max-width: 14em; }
+  .digest-ctrl label { display: inline-flex; align-items: center; gap: 4px; }
+  .digest-ctrl .digest-btn, .digest-mode button, .digest-person button { font: inherit; font-size: .82rem; padding: 3px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: inherit; cursor: pointer; }
+  .digest-ctrl .digest-btn[aria-pressed="true"], .digest-mode button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+  .digest-mode { display: inline-flex; gap: 0; }
+  .digest-mode button:first-child { border-radius: 8px 0 0 8px; }
+  .digest-mode button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
+  .digest-person { display: inline-flex; align-items: center; gap: 4px; }
+  .digest-person[hidden] { display: none; }
+  .digest-person .count { color: var(--muted); font-size: .78rem; }
+  .digest-person button, .digest-person .count, .digest-ctrl label, .digest-ctrl .digest-btn, .digest-mode button { white-space: nowrap; }
+  .digest-index button[aria-current="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink, #fff); }
+  .digest-one .digest-grid { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+  .digest-one .digest-card { font-size: 1.05rem; }
+  .digest-prog .day { font-size: .72rem; color: var(--muted); margin-top: 2px; }
   .digest-body { flex: 1; overflow-y: auto; padding: 12px 14px 40px; -webkit-overflow-scrolling: touch; }
   .digest-sum { font-size: .82rem; color: var(--muted); margin: 0 0 8px; }
   .digest-index { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 12px; }
@@ -927,13 +945,24 @@
   <div class="digest" id="digestView" hidden role="dialog" aria-modal="true" aria-labelledby="digestTitle">
     <div class="digest-head">
       <h2 id="digestTitle">☀ 朝MTGまとめ</h2>
-      <div class="digest-nav">
-        <button type="button" id="digestPrev" aria-label="1日前">‹</button>
-        <span id="digestRange"></span>
-        <button type="button" id="digestNext" aria-label="1日後">›</button>
-      </div>
+      <span class="digest-range" id="digestRange"></span>
       <button type="button" class="digest-btn" id="digestReload">↻ 読み直す</button>
       <button type="button" class="digest-btn digest-close" id="digestClose">閉じる（Esc）</button>
+    </div>
+    <div class="digest-ctrl">
+      <label>いつから <input type="date" id="digestFrom"></label>
+      <button type="button" class="digest-btn" id="digestAuto" aria-pressed="true" title="朝MTGタグの記録が最後にあった日（前回の朝MTGの日）の 9:30 から">前回の朝MTGから</button>
+      <label><input type="checkbox" id="digestHideBiz"> 業務連絡を隠す</label>
+      <div class="digest-mode" role="group" aria-label="表示のしかた">
+        <button type="button" data-digest-mode="all" aria-pressed="true">全員</button>
+        <button type="button" data-digest-mode="one" aria-pressed="false">1人ずつ</button>
+      </div>
+      <span class="digest-person" id="digestPerson" hidden>
+        <button type="button" id="digestPrev" title="前の人（←）">‹ 前</button>
+        <select id="digestSel" aria-label="表示する人"></select>
+        <button type="button" id="digestNext" title="次の人（→）">次 ›</button>
+        <span class="count" id="digestCount"></span>
+      </span>
     </div>
     <div class="digest-body" id="digestBody"></div>
   </div>
@@ -1158,7 +1187,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxie2yyp';
+  var APP_BUILD = 'mxl282i8';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -4734,7 +4763,12 @@
   // 読むだけ（記録の編集・コメントは日ごとの画面で）。AIは使わない。
   var DIGEST_HOT_TAGS = ['翌日申し送り', '通院', '他者とのトラブル']; // 目立たせるタグ
   var DIGEST_GENERAL = /申し送り|業務連絡|全体/;                         // 利用者ではない対象者（いちばん上に出す）
-  var digest = { base: '', seq: 0, loadedAt: 0 };
+  var digest = { base: '', seq: 0, loadedAt: 0, start: '', auto: true, data: null, mode: 'all', cur: '', hideBiz: true };
+  var DIGEST_BIZ = /業務連絡/;                  // 「業務連絡を隠す」で隠す対象者
+  var DIGEST_HIDE_BIZ_KEY = 'srn.digestHideBiz'; // 業務連絡を隠すか（PCごと。はじめは隠す）
+  var DIGEST_MODE_KEY = 'srn.digestMode';        // 全員／1人ずつ（PCごと。はじめは全員）
+  var DIGEST_MAX_PROG_DAYS = 7;                  // プログラムを読む日数の上限（長い連休でも読み込みが重くならないように）
+  var DIGEST_MTG_LOOKBACK = 14;                  // 前回の朝MTGの日を探す日数
   // パソコンでは別ウィンドウで開く（入力の画面と Alt＋Tab ですぐ切り替えられるように）。スマホは画面に重ねる
   var isDigestWin = false;   // 「?digest=1」で開いた、朝MTGまとめのウィンドウか
   var digestBooted = false;  // 初めの読み込み（onBootstrap）が済んだか
@@ -4771,7 +4805,7 @@
     if (me && digestBooted) openDigest(); // まだなら、読み込みが済んだところ（onBootstrap）で開く
     // 入力の画面から切り替えてきたら、30秒以上たっていれば読み直す（いま書いた記録も出す）
     var refresh = function () {
-      if (!el.digestView.hidden && digest.base === localDateKey() && Date.now() - digest.loadedAt > 30000) loadDigest(true);
+      if (!el.digestView.hidden && Date.now() - digest.loadedAt > 30000) loadDigest(true);
     };
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') refresh(); });
@@ -4789,22 +4823,46 @@
   function digestFromTime() { return pad2(Math.floor(MTG_AUTO_END / 60)) + ':' + pad2(MTG_AUTO_END % 60); }
 
   function initDigest() {
+    try {
+      var hb = localStorage.getItem(DIGEST_HIDE_BIZ_KEY);
+      digest.hideBiz = hb === null ? true : hb === '1';
+      digest.mode = localStorage.getItem(DIGEST_MODE_KEY) === 'one' ? 'one' : 'all';
+    } catch (e) { /* 覚えていなければ、業務連絡を隠す・全員 */ }
+    var fromEl = document.getElementById('digestFrom'), hideEl = document.getElementById('digestHideBiz'), sel = document.getElementById('digestSel');
+    hideEl.checked = digest.hideBiz;
     el.digestOpenBtn.addEventListener('click', toggleDigest);
     document.getElementById('digestClose').addEventListener('click', closeDigest);
     document.getElementById('digestReload').addEventListener('click', function () { loadDigest(true); });
-    document.getElementById('digestPrev').addEventListener('click', function () { digest.base = shiftDateKey(digest.base, -1); loadDigest(); });
-    document.getElementById('digestNext').addEventListener('click', function () {
-      if (digest.base >= localDateKey()) return;
-      digest.base = shiftDateKey(digest.base, 1); loadDigest();
+    fromEl.addEventListener('change', function () {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fromEl.value)) return;
+      digest.start = fromEl.value; digest.auto = false; loadDigest();
     });
+    document.getElementById('digestAuto').addEventListener('click', function () { digest.auto = true; loadDigest(); });
+    hideEl.addEventListener('change', function () {
+      digest.hideBiz = hideEl.checked;
+      try { localStorage.setItem(DIGEST_HIDE_BIZ_KEY, digest.hideBiz ? '1' : '0'); } catch (e) { /* 同上 */ }
+      renderDigest();
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-digest-mode]'), function (b) {
+      b.addEventListener('click', function () { setDigestMode(b.getAttribute('data-digest-mode')); });
+    });
+    sel.addEventListener('change', function () { digest.cur = sel.value; renderDigest(); });
+    document.getElementById('digestPrev').addEventListener('click', function () { stepDigestPerson(-1); });
+    document.getElementById('digestNext').addEventListener('click', function () { stepDigestPerson(1); });
     el.digestBody.addEventListener('click', function (e) {
       var b = e.target.closest('[data-digest-go]');
       if (!b) return;
+      if (digest.mode === 'one') { digest.cur = b.getAttribute('data-digest-name'); renderDigest(); return; }
       var card = document.getElementById(b.getAttribute('data-digest-go'));
       if (card) card.scrollIntoView({ block: 'start' });
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !el.digestView.hidden && !isDigestWin) { e.preventDefault(); closeDigest(); return; }
+      // 1人ずつ：← → で前の人・次の人（入力欄・選択欄の中では、その欄の操作を優先）
+      if (!el.digestView.hidden && digest.mode === 'one' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        var a = document.activeElement;
+        if (!(a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA'))) { e.preventDefault(); stepDigestPerson(e.key === 'ArrowLeft' ? -1 : 1); return; }
+      }
       // Alt＋Q：朝MTGまとめを開く（パソコンは別ウィンドウ。開いていれば前に出す）／重ねて出しているときは閉じる
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.isComposing && e.code === 'KeyQ' && me && !isNight() && !isDigestWin) {
         e.preventDefault();
@@ -4812,9 +4870,25 @@
       }
     });
   }
+  function setDigestMode(mode) {
+    digest.mode = mode === 'one' ? 'one' : 'all';
+    try { localStorage.setItem(DIGEST_MODE_KEY, digest.mode); } catch (e) { /* 覚えられなくても動作に影響なし */ }
+    renderDigest();
+    el.digestBody.scrollTop = 0;
+  }
+  function stepDigestPerson(delta) {
+    var list = digest.people || [];
+    if (!list.length) return;
+    var i = list.indexOf(digest.cur);
+    i = i === -1 ? 0 : Math.max(0, Math.min(list.length - 1, i + delta));
+    digest.cur = list[i];
+    renderDigest();
+    el.digestBody.scrollTop = 0;
+  }
   function openDigest() {
     if (!me || isNight()) return;
     digest.base = localDateKey();
+    digest.auto = true; // 開くたびに、前回の朝MTGの日から
     el.digestView.hidden = false;
     document.body.classList.add('digest-open');
     loadDigest();
@@ -4825,21 +4899,47 @@
     document.body.classList.remove('digest-open');
     digest.seq++; // 読み込み中の結果は捨てる
   }
+  function digestDow(k) { return new Date(String(k).replace(/-/g, '/')).getDay(); }
+  function digestDayLabel(k) { return monthDayLabel(k) + '（' + '日月火水木金土'.charAt(digestDow(k)) + '）'; }
+  /** 前の平日（土日を飛ばす） */
+  function digestPrevWeekday(k) {
+    var d = shiftDateKey(k, -1);
+    while (digestDow(d) === 0 || digestDow(d) === 6) d = shiftDateKey(d, -1);
+    return d;
+  }
+  /** 前回の朝MTGの日：朝MTGタグの記録が最後にあった日（今日より前）。なければ前の平日 */
+  function findLastMtgDay(today) {
+    return callServer('searchRecords', { from: shiftDateKey(today, -DIGEST_MTG_LOOKBACK), to: shiftDateKey(today, -1), tag: MTG_TAG }, SEARCH_TIMEOUT_MS).then(function (res) {
+      var keys = ((res && res.records) || []).map(function (r) { return r.dateKey; }).filter(function (k) { return k && k < today; }).sort();
+      return keys.length ? keys[keys.length - 1] : digestPrevWeekday(today);
+    }).catch(function () { return digestPrevWeekday(today); });
+  }
   function loadDigest(keepScroll) {
-    var base = digest.base, prev = shiftDateKey(base, -1), seq = ++digest.seq, isToday = base === localDateKey();
+    var today = localDateKey(), seq = ++digest.seq;
+    digest.base = today;
     var scrollTop = keepScroll === true ? el.digestBody.scrollTop : 0;
     digest.loadedAt = Date.now();
-    el.digestRange.textContent = monthDayLabel(prev) + '（' + '日月火水木金土'.charAt(new Date(prev.replace(/-/g, '/')).getDay()) + '）' + digestFromTime() + ' 〜 ' +
-      (isToday ? '今' : monthDayLabel(base) + '（' + '日月火水木金土'.charAt(new Date(base.replace(/-/g, '/')).getDay()) + '）');
-    document.getElementById('digestNext').disabled = isToday;
+    var fromEl = document.getElementById('digestFrom');
+    fromEl.max = shiftDateKey(today, -1);
+    document.getElementById('digestAuto').setAttribute('aria-pressed', digest.auto ? 'true' : 'false');
     if (keepScroll !== true) el.digestBody.innerHTML = '<p class="digest-sum">読み込み中…</p>';
-    Promise.all([
-      callServer('getProgram', { dateKey: prev, rev: '' }),
-      callServer('searchRecords', { from: prev, to: base, excludeTag: MTG_TAG }, SEARCH_TIMEOUT_MS)
-    ]).then(function (res) {
-      if (seq !== digest.seq) return;
-      renderDigest(prev, base, res[0] || {}, (res[1] && res[1].records) || [], !!(res[1] && res[1].truncated));
-      if (scrollTop) el.digestBody.scrollTop = scrollTop;
+    (digest.auto ? findLastMtgDay(today) : Promise.resolve(digest.start)).then(function (start) {
+      if (seq !== digest.seq) return null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(start || '') || start >= today) start = shiftDateKey(today, -1);
+      digest.start = start;
+      fromEl.value = start;
+      el.digestRange.textContent = digestDayLabel(start) + ' ' + digestFromTime() + ' 〜 今' + (digest.auto ? '（前回の朝MTGの日から）' : '');
+      var days = [];
+      for (var d = start; d < today && days.length < DIGEST_MAX_PROG_DAYS; d = shiftDateKey(d, 1)) days.push(d);
+      return Promise.all([
+        Promise.all(days.map(function (d) { return callServer('getProgram', { dateKey: d, rev: '' }).catch(function () { return { dateKey: d }; }); })),
+        callServer('searchRecords', { from: start, to: today, excludeTag: MTG_TAG }, SEARCH_TIMEOUT_MS)
+      ]).then(function (res) {
+        if (seq !== digest.seq) return;
+        digest.data = { start: start, today: today, days: days, progs: res[0] || [], records: (res[1] && res[1].records) || [], truncated: !!(res[1] && res[1].truncated) };
+        renderDigest();
+        el.digestBody.scrollTop = scrollTop; // 読み直しでは見ていた位置のまま、開き直しでは先頭
+      });
     }).catch(function (err) {
       if (seq !== digest.seq) return;
       el.digestBody.innerHTML = '<p class="digest-sum">読み込めませんでした。電波の良い場所で「↻ 読み直す」を押してください。' +
@@ -4856,68 +4956,85 @@
     return '<span class="mk no">／</span><span>不参加' + (reason ? '：' + escapeHtml(reason) : '') + '</span>';
   }
 
-  function renderDigest(prev, base, p, records, truncated) {
+  /** 読んだ内容（digest.data）から画面を作る。業務連絡を隠す・全員／1人ずつの切り替えは、読み直さずにここだけ */
+  function renderDigest() {
+    var D = digest.data;
+    var oneMode = digest.mode === 'one';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-digest-mode]'), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-digest-mode') === digest.mode ? 'true' : 'false');
+    });
+    el.digestView.classList.toggle('digest-one', oneMode);
+    document.getElementById('digestPerson').hidden = !oneMode;
+    if (!D) return;
     var from = digestFromTime();
-    // 前日の朝MTGのあと〜（base の日は終日）
-    var recs = records.filter(function (r) { return r.dateKey === base || (r.dateKey === prev && String(r.time || '') >= from); });
+    // 前回の朝MTGの日の 9:30 〜 今。業務連絡を隠す
+    var recs = D.records.filter(function (r) {
+      if (digest.hideBiz && DIGEST_BIZ.test(String(r.target || ''))) return false;
+      return r.dateKey > D.start || (r.dateKey === D.start && String(r.time || '') >= from);
+    });
     recs.sort(function (a, b) { return (a.dateKey + a.time) < (b.dateKey + b.time) ? -1 : (a.dateKey + a.time) > (b.dateKey + b.time) ? 1 : 0; });
     var byTarget = {};
     recs.forEach(function (r) { var t = String(r.target || '').trim(); (byTarget[t] = byTarget[t] || []).push(r); });
-    var slots = p.slots || {};
-    var progRows = {};
-    (p.rows || []).forEach(function (r) { (progRows[r.target] = progRows[r.target] || {})[r.slot] = r; });
-    var progMembersOfDay = (p.members || []).slice();
-    Object.keys(progRows).forEach(function (t) { if (progMembersOfDay.indexOf(t) === -1) progMembersOfDay.push(t); }); // 臨時の参加者
-    var hasProg = ['AM', 'PM'].some(function (k) { return slots[k] && slots[k].prog; });
 
-    // 並び：全体・連絡 → 利用者（利用者マスタの順）→ マスタにない人
+    // プログラム：日ごと・枠ごと。枠にプログラム名がある日だけ使う
+    var multi = D.days.length > 1;
+    var progDays = D.progs.map(function (p, i) {
+      var slots = (p && p.slots) || {}, rows = {};
+      ((p && p.rows) || []).forEach(function (r) { (rows[r.target] = rows[r.target] || {})[r.slot] = r; });
+      var keys = ['AM', 'PM'].filter(function (k) { return slots[k] && slots[k].prog; });
+      var members = ((p && p.members) || []).slice();
+      Object.keys(rows).forEach(function (t) { if (members.indexOf(t) === -1) members.push(t); });
+      return { dateKey: D.days[i], slots: slots, rows: rows, keys: keys, members: members };
+    }).filter(function (x) { return x.keys.length; });
+
     var names = [];
     var add = function (n) { n = String(n || '').trim(); if (n && names.indexOf(n) === -1) names.push(n); };
     Object.keys(byTarget).filter(function (t) { return DIGEST_GENERAL.test(t); }).forEach(add);
     targetList.forEach(function (t) { if (!DIGEST_GENERAL.test(t) && t.indexOf('（例）') !== 0) add(t); });
-    progMembersOfDay.forEach(add);
+    progDays.forEach(function (pd) { pd.members.forEach(add); });
     Object.keys(byTarget).forEach(add);
 
-    var dayLabel = function (k) { return k === localDateKey() ? '今日' : k === shiftDateKey(localDateKey(), -1) ? '昨日' : monthDayLabel(k); };
-    var html = '';
-    html += '<p class="digest-sum">記録 ' + recs.length + '件' + (truncated ? '（件数が多いため一部のみ）' : '') +
-      '・朝MTGタグの記録は除いています。前日のプログラム：' + (hasProg ? '下の各カード' : 'なし') + '</p>';
-
-    // 前日のプログラム（枠ごと：プログラム名・担当・振り返り）
-    if (hasProg) {
-      html += '<div class="digest-slots">' + ['AM', 'PM'].map(function (k) {
-        var sl = slots[k];
-        if (!sl || !sl.prog) return '';
-        var name = progIsChoice(sl) ? sl.choices.join('／') : sl.prog;
-        return '<p><strong>' + escapeHtml(PROG_SLOT_LABEL[k] + '：' + name) + '</strong>' +
-          (sl.staff && sl.staff.length ? '　担当 ' + escapeHtml(sl.staff.join('・')) : '') +
-          (sl.review ? '<span class="rv">' + escapeHtml('振り返り：' + sl.review) + '</span>' : '') + '</p>';
+    var todayKey = localDateKey();
+    var dayLabel = function (k) { return k === todayKey ? '今日' : k === shiftDateKey(todayKey, -1) ? '昨日' : digestDayLabel(k); };
+    var html = '<p class="digest-sum">記録 ' + recs.length + '件' + (D.truncated ? '（件数が多いため一部のみ）' : '') +
+      '・朝MTGタグの記録' + (digest.hideBiz ? 'と業務連絡' : '') + 'は出していません' +
+      (D.days.length >= DIGEST_MAX_PROG_DAYS && shiftDateKey(D.days[D.days.length - 1], 1) < todayKey ? '・プログラムは最初の' + DIGEST_MAX_PROG_DAYS + '日分だけ' : '') + '</p>';
+    if (progDays.length) {
+      html += '<div class="digest-slots">' + progDays.map(function (pd) {
+        return pd.keys.map(function (k) {
+          var sl = pd.slots[k];
+          var name = progIsChoice(sl) ? sl.choices.join('／') : sl.prog;
+          return '<p><strong>' + escapeHtml((multi ? digestDayLabel(pd.dateKey) + ' ' : '') + PROG_SLOT_LABEL[k] + '：' + name) + '</strong>' +
+            (sl.staff && sl.staff.length ? '　担当 ' + escapeHtml(sl.staff.join('・')) : '') +
+            (sl.review ? '<span class="rv">' + escapeHtml('振り返り：' + sl.review) + '</span>' : '') + '</p>';
+        }).join('');
       }).join('') + '</div>';
     }
 
-    var cards = [], quiet = [], index = [];
+    var cards = [], quiet = [], index = [], people = [];
     names.forEach(function (name, i) {
       var list = byTarget[name] || [];
-      var pr = progRows[name] || {};
-      var inProg = hasProg && progMembersOfDay.indexOf(name) !== -1;
-      var progNote = inProg && ['AM', 'PM'].some(function (k) { var r = pr[k]; return r && (r.mark && r.mark !== '〇' || r.memo); });
+      var myDays = progDays.filter(function (pd) { return pd.members.indexOf(name) !== -1; });
+      var progNote = myDays.some(function (pd) { return pd.keys.some(function (k) { var r = (pd.rows[name] || {})[k]; return r && (r.mark && r.mark !== '〇' || r.memo); }); });
       if (!list.length && !progNote) {
-        // 記録がなく、プログラムも「参加」だけ（または対象外）の人は、名前だけ下にまとめる
-        quiet.push(name + (inProg ? '（' + ['AM', 'PM'].filter(function (k) { return slots[k] && slots[k].prog; }).map(function (k) { var r = pr[k]; return PROG_SLOT_LABEL[k] + (r && r.mark ? r.mark : '―'); }).join(' ') + '）' : ''));
+        quiet.push(name + (myDays.length === 1 ? '（' + myDays[0].keys.map(function (k) { var r = (myDays[0].rows[name] || {})[k]; return PROG_SLOT_LABEL[k] + (r && r.mark ? r.mark : '―'); }).join(' ') + '）' : ''));
         return;
       }
       var id = 'digest-card-' + i;
       var hot = list.some(function (r) { return (r.tags || []).some(function (t) { return DIGEST_HOT_TAGS.indexOf(t) !== -1; }); }) || progNote;
-      index.push('<button type="button" data-digest-go="' + id + '"' + (hot ? ' class="hot"' : '') + '>' + escapeHtml(name) + (list.length ? ' ' + list.length : '') + '</button>');
+      people.push(name);
+      index.push({ name: name, id: id, hot: hot, n: list.length });
       var c = '<div class="digest-card' + (DIGEST_GENERAL.test(name) ? ' general' : '') + '" id="' + id + '">' +
         '<h3>' + escapeHtml(name) + '<span class="cnt">' + (list.length ? '記録 ' + list.length + '件' : '記録なし') + '</span></h3>';
-      if (inProg) {
-        c += '<div class="digest-prog">' + ['AM', 'PM'].filter(function (k) { return slots[k] && slots[k].prog; }).map(function (k) {
-          var r = pr[k], sl = slots[k];
-          var pname = r ? progNameFor(sl, r) : sl.prog;
-          return '<div class="slot"><span class="lbl">' + escapeHtml(PROG_SLOT_LABEL[k]) + '</span>' + digestMarkHtml(r) +
-            '<span class="lbl">' + escapeHtml(pname || '') + '</span>' +
-            (r && r.memo ? '<span class="memo">' + escapeHtml(r.memo) + '</span>' : '') + '</div>';
+      if (myDays.length) {
+        c += '<div class="digest-prog">' + myDays.map(function (pd) {
+          return (multi ? '<div class="day">' + escapeHtml(digestDayLabel(pd.dateKey)) + '</div>' : '') + pd.keys.map(function (k) {
+            var r = (pd.rows[name] || {})[k], sl = pd.slots[k];
+            var pname = r ? progNameFor(sl, r) : sl.prog;
+            return '<div class="slot"><span class="lbl">' + escapeHtml(PROG_SLOT_LABEL[k]) + '</span>' + digestMarkHtml(r) +
+              '<span class="lbl">' + escapeHtml(pname || '') + '</span>' +
+              (r && r.memo ? '<span class="memo">' + escapeHtml(r.memo) + '</span>' : '') + '</div>';
+          }).join('');
         }).join('') + '</div>';
       }
       if (list.length) {
@@ -4930,13 +5047,32 @@
             cms.map(function (x) { return '<div class="cm">💬 ' + escapeHtml((x.name || '') + '：' + x.body) + '</div>'; }).join('') + '</li>';
         }).join('') + '</ul>';
       }
-      cards.push(c + '</div>');
+      cards.push({ name: name, html: c + '</div>' });
     });
-    if (index.length) html += '<div class="digest-index" aria-label="記録・プログラムのメモがある人">' + index.join('') + '</div>';
-    html += cards.length ? '<div class="digest-grid">' + cards.join('') + '</div>' : '<p class="digest-sum">この期間の記録・プログラムのメモはありません。</p>';
-    if (quiet.length) html += '<p class="digest-none">記録なし：' + escapeHtml(quiet.join('、')) + '</p>';
+
+    // 1人ずつ：表示する人を決め、選択欄と「何人目」を合わせる
+    digest.people = people;
+    if (oneMode) {
+      if (people.indexOf(digest.cur) === -1) digest.cur = people[0] || '';
+      var sel = document.getElementById('digestSel');
+      sel.innerHTML = index.map(function (x) { return '<option value="' + escapeHtml(x.name) + '">' + escapeHtml(x.name + (x.n ? '（' + x.n + '）' : '')) + '</option>'; }).join('');
+      sel.value = digest.cur;
+      var pos = people.indexOf(digest.cur);
+      document.getElementById('digestCount').textContent = people.length ? (pos + 1) + '／' + people.length + '人目' : '';
+      document.getElementById('digestPrev').disabled = pos <= 0;
+      document.getElementById('digestNext').disabled = pos === -1 || pos >= people.length - 1;
+    }
+
+    if (index.length) {
+      html += '<div class="digest-index" aria-label="記録・プログラムのメモがある人">' + index.map(function (x) {
+        return '<button type="button" data-digest-go="' + x.id + '" data-digest-name="' + escapeHtml(x.name) + '"' + (x.hot ? ' class="hot"' : '') +
+          (oneMode && x.name === digest.cur ? ' aria-current="true"' : '') + '>' + escapeHtml(x.name) + (x.n ? ' ' + x.n : '') + '</button>';
+      }).join('') + '</div>';
+    }
+    var shown = oneMode ? cards.filter(function (c) { return c.name === digest.cur; }) : cards;
+    html += shown.length ? '<div class="digest-grid">' + shown.map(function (c) { return c.html; }).join('') + '</div>' : '<p class="digest-sum">この期間の記録・プログラムのメモはありません。</p>';
+    if (quiet.length && !oneMode) html += '<p class="digest-none">記録なし：' + escapeHtml(quiet.join('、')) + '</p>';
     el.digestBody.innerHTML = html;
-    el.digestBody.scrollTop = 0;
   }
 
   // ---------- 絞り込み・印刷 ----------
