@@ -274,7 +274,6 @@
   .writer-box { margin-bottom: 8px; }
   .writer-box select { width: 100%; font-weight: 700; }
   .writer-box.need select { border-color: #c2410c; background: #fff4ec; color: #9a3412; }
-  .writer-box .writer-note { display: block; font-size: .74rem; color: var(--muted); margin-top: 2px; }
   .writer-recent { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
   .writer-recent[hidden] { display: none; }
   .writer-chip { font: inherit; font-size: .8rem; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line, #ddd); background: var(--surface); color: inherit; cursor: pointer; }
@@ -1042,10 +1041,9 @@
     <div class="draft-note" id="draftNote" role="status" hidden></div>
     <div class="writer-box" id="writerBox" hidden>
       <label class="hint" for="writerSelect">記入者（だれが書いたか）</label>
-      <select id="writerSelect" title="Alt＋W でここへ。続けて 1〜5 で最近の人を選べます"></select>
+      <select id="writerSelect" title="選ばないと記録できません（本文にサインがあれば自動で選びます）。何も入力しないまま15分たつと空に戻ります。Alt＋W でここへ、続けて 1〜5 で最近の人を選べます"></select>
       <div class="writer-recent" id="writerRecent" hidden></div>
       <span class="writer-hint" id="writerHint" role="status" hidden></span>
-      <span class="writer-note">選ばないと記録できません（本文にサインがあれば自動で選びます）。何も入力しないまま15分たつと空に戻ります。Alt＋W → 1〜5 で最近の人。</span>
     </div>
     <div class="field-row">
       <div>
@@ -1187,7 +1185,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxl40bok';
+  var APP_BUILD = 'mxl78se2';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
