@@ -1187,7 +1187,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxl282i8';
+  var APP_BUILD = 'mxl40bok';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -4858,6 +4858,22 @@
     });
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && !el.digestView.hidden && !isDigestWin) { e.preventDefault(); closeDigest(); return; }
+      // ↑↓・PageUp／PageDown・Home／End：まとめの中身をスクロールする（入力欄・選択欄の中では、その欄の操作を優先）
+      if (!el.digestView.hidden && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing) {
+        var SCROLL_KEYS = { ArrowDown: 1, ArrowUp: 1, PageDown: 1, PageUp: 1, Home: 1, End: 1 };
+        var fa = document.activeElement;
+        if (SCROLL_KEYS[e.key] && !(fa && (fa.tagName === 'INPUT' || fa.tagName === 'SELECT' || fa.tagName === 'TEXTAREA'))) {
+          var bd = el.digestBody, page = Math.max(120, bd.clientHeight - 60);
+          e.preventDefault();
+          if (e.key === 'ArrowDown') bd.scrollTop += 80;
+          else if (e.key === 'ArrowUp') bd.scrollTop -= 80;
+          else if (e.key === 'PageDown') bd.scrollTop += page;
+          else if (e.key === 'PageUp') bd.scrollTop -= page;
+          else if (e.key === 'Home') bd.scrollTop = 0;
+          else bd.scrollTop = bd.scrollHeight;
+          return;
+        }
+      }
       // 1人ずつ：← → で前の人・次の人（入力欄・選択欄の中では、その欄の操作を優先）
       if (!el.digestView.hidden && digest.mode === 'one' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         var a = document.activeElement;
