@@ -1186,7 +1186,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxpc3ceu';
+  var APP_BUILD = 'mxpd4qvb';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -2938,12 +2938,12 @@
       });
     } else if (op.type === 'update') {
       promise = uploadPendingImages(op).then(function () {
-        var body = Object.assign({}, op.payload);
+        var body = Object.assign({}, op.payload, { logOp: op.opId }); // logOp：入力ログ用（先頭が保存を押した時刻）
         if (body.images) body.images = sentImages(body.images);
         return callServer('updateRecord', body);
       });
     } else if (op.type === 'delete') {
-      promise = callServer('deleteRecord', op.payload);
+      promise = callServer('deleteRecord', Object.assign({}, op.payload, { logOp: op.opId }));
     } else if (op.type === 'toggle') {
       promise = callServer('toggleTranscribed', op.payload);
     } else if (op.type === 'handover') {
@@ -2952,9 +2952,9 @@
       if (!op.sent) { op.sent = true; persistStore(); }
       promise = callServer('addComment', { clientOpId: op.opId, recordId: resolveId(op.payload.recordId), dateKey: op.dateKey, body: op.payload.body });
     } else if (op.type === 'comment-update') {
-      promise = callServer('updateComment', { id: resolveId(op.payload.id), dateKey: op.dateKey, body: op.payload.body });
+      promise = callServer('updateComment', { id: resolveId(op.payload.id), dateKey: op.dateKey, body: op.payload.body, logOp: op.opId });
     } else if (op.type === 'comment-delete') {
-      promise = callServer('deleteComment', { id: resolveId(op.payload.id), dateKey: op.dateKey });
+      promise = callServer('deleteComment', { id: resolveId(op.payload.id), dateKey: op.dateKey, logOp: op.opId });
     } else {
       queue.shift(); flushing = false; persistStore(); flushQueueSoon(); return;
     }
