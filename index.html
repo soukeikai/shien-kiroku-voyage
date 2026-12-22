@@ -1186,7 +1186,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxpd4qvb';
+  var APP_BUILD = 'mxy30xc0';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1206,6 +1206,7 @@
   var tempIdMap = {};         // 送信前の仮ID → 登録後の本当のID
   var viewMode = 'day';       // 'day'（日ごと） / 'filter'（絞り込み・印刷）
   var targetList = [];        // 対象者（利用者）の一覧
+  var retiredTargetList = []; // 退所した利用者（利用者マスタ G列）。入力には出さず、絞り込みの一覧の最後に出す
   var staffNameList = [];     // 記録者（職員）の一覧
   var tagList = [];           // タグの一覧（タグマスタ）
   var tagColors = {};         // タグ名 → 枠の色（タグマスタのB列）
@@ -1606,12 +1607,12 @@
     try {
       var raw = localStorage.getItem(STORE_KEY);
       var s = raw ? JSON.parse(raw) : {};
-      return { me: s.me || null, baseRecords: s.baseRecords || [], queue: s.queue || [], dateKey: s.dateKey || null, tempIdMap: s.tempIdMap || {}, targets: s.targets || [], staffNames: s.staffNames || [], tags: s.tags || [], tagColors: s.tagColors || {}, tagCases: s.tagCases || {}, retiredTags: s.retiredTags || [], caseItems: s.caseItems, canExportCsv: s.canExportCsv, writerChoices: s.writerChoices || [] };
+      return { me: s.me || null, baseRecords: s.baseRecords || [], queue: s.queue || [], dateKey: s.dateKey || null, tempIdMap: s.tempIdMap || {}, targets: s.targets || [], retiredTargets: s.retiredTargets || [], staffNames: s.staffNames || [], tags: s.tags || [], tagColors: s.tagColors || {}, tagCases: s.tagCases || {}, retiredTags: s.retiredTags || [], caseItems: s.caseItems, canExportCsv: s.canExportCsv, writerChoices: s.writerChoices || [] };
     } catch (e) { return { me: null, baseRecords: [], queue: [], dateKey: null, tempIdMap: {}, targets: [], staffNames: [], tags: [], tagColors: {}, tagCases: {}, retiredTags: [] }; }
   }
   function persistStore() {
     try {
-      localStorage.setItem(STORE_KEY, JSON.stringify({ me: me, baseRecords: baseRecords, queue: queue, dateKey: viewDateKey, tempIdMap: tempIdMap, targets: targetList, staffNames: staffNameList, tags: tagList, tagColors: tagColors, tagCases: tagCases, retiredTags: retiredTags, caseItems: caseItems, canExportCsv: canExportCsv, writerChoices: writerChoices }));
+      localStorage.setItem(STORE_KEY, JSON.stringify({ me: me, baseRecords: baseRecords, queue: queue, dateKey: viewDateKey, tempIdMap: tempIdMap, targets: targetList, retiredTargets: retiredTargetList, staffNames: staffNameList, tags: tagList, tagColors: tagColors, tagCases: tagCases, retiredTags: retiredTags, caseItems: caseItems, canExportCsv: canExportCsv, writerChoices: writerChoices }));
     } catch (e) { /* 容量不足・プライベートモード等は無視 */ }
   }
 
@@ -1692,7 +1693,7 @@
       if (fnName === 'getBootstrap') {
         var p = res.profile || {};
         return { ok: true, email: p.email, staffName: p.staffName, staffColor: p.staffColor, role: p.role || '', night: !!res.night,
-          targets: res.targets, staffNames: res.staffNames, tags: res.tags, tagColors: res.tagColors, tagCases: res.tagCases, retiredTags: res.retiredTags, programMembers: res.programMembers, programStaff: res.programStaff, caseItems: res.caseItems, canExportCsv: res.canExportCsv, slackChannels: res.slackChannels || [], writerChoices: res.writerChoices || [], dateKey: res.dateKey, records: res.records };
+          targets: res.targets, retiredTargets: res.retiredTargets || [], staffNames: res.staffNames, tags: res.tags, tagColors: res.tagColors, tagCases: res.tagCases, retiredTags: res.retiredTags, programMembers: res.programMembers, programStaff: res.programStaff, caseItems: res.caseItems, canExportCsv: res.canExportCsv, slackChannels: res.slackChannels || [], writerChoices: res.writerChoices || [], dateKey: res.dateKey, records: res.records };
       }
       return res;
     });
@@ -1829,6 +1830,7 @@
     tempIdMap = stored.tempIdMap || {};
     // 対象者・記録者の一覧も端末に覚えておき、通信できないまま開いたときも入力できるようにする
     targetList = stored.targets || [];
+    retiredTargetList = stored.retiredTargets || [];
     staffNameList = stored.staffNames || [];
     tagList = stored.tags || [];
     tagColors = stored.tagColors || {};
@@ -2059,6 +2061,7 @@
     populateSelect(el.targetSelect, data.targets, true);
     if (!el.timeInput.value) el.timeInput.value = nowHHMM();
     targetList = data.targets || [];
+    retiredTargetList = data.retiredTargets || [];
     staffNameList = data.staffNames || [];
     tagList = data.tags || [];
     tagColors = data.tagColors || {};
@@ -3112,10 +3115,15 @@
     select.innerHTML = '';
     options.forEach(function (opt) {
       var o = document.createElement('option');
-      o.value = opt; o.textContent = opt;
+      o.value = opt; o.textContent = targetLabel(opt);
       select.appendChild(o);
     });
     if (prev && options.indexOf(prev) !== -1) select.value = prev;
+  }
+
+  /** 対象者の選択肢の表示名（部屋番号だけの空室は「106（空室）」） */
+  function targetLabel(name) {
+    return isVacantRoom(name) ? String(name).trim() + '（空室）' : name;
   }
 
   /** サーバーの最新記録 + 未送信キューを合成して表示用リストを作る */
@@ -5005,7 +5013,7 @@
     var names = [];
     var add = function (n) { n = String(n || '').trim(); if (n && names.indexOf(n) === -1) names.push(n); };
     Object.keys(byTarget).filter(function (t) { return DIGEST_GENERAL.test(t); }).forEach(add);
-    targetList.forEach(function (t) { if (!DIGEST_GENERAL.test(t) && t.indexOf('（例）') !== 0) add(t); });
+    targetList.forEach(function (t) { if (!DIGEST_GENERAL.test(t) && t.indexOf('（例）') !== 0 && !isVacantRoom(t)) add(t); }); // 空室は記録があるときだけ（下の byTarget で入る）
     progDays.forEach(function (pd) { pd.members.forEach(add); });
     Object.keys(byTarget).forEach(add);
 
@@ -5121,7 +5129,8 @@
     window.scrollTo(0, 0);
   }
 
-  function fillSelect(select, options) {
+  /** group：{ label, options } を渡すと、一覧の最後にまとめて出す（対象者の「退所」） */
+  function fillSelect(select, options, group) {
     var prev = select.value;
     select.innerHTML = '';
     var all = document.createElement('option');
@@ -5130,14 +5139,25 @@
     select.appendChild(all);
     options.forEach(function (opt) {
       var o = document.createElement('option');
-      o.value = opt; o.textContent = opt;
+      o.value = opt; o.textContent = select === el.fTarget ? targetLabel(opt) : opt;
       select.appendChild(o);
     });
-    if (prev && options.indexOf(prev) !== -1) select.value = prev;
+    var extra = (group && group.options || []).filter(function (opt) { return options.indexOf(opt) === -1; });
+    if (extra.length) {
+      var g = document.createElement('optgroup');
+      g.label = group.label;
+      extra.forEach(function (opt) {
+        var o = document.createElement('option');
+        o.value = opt; o.textContent = opt;
+        g.appendChild(o);
+      });
+      select.appendChild(g);
+    }
+    if (prev && (options.indexOf(prev) !== -1 || extra.indexOf(prev) !== -1)) select.value = prev;
   }
 
   function populateFilterSelects() {
-    fillSelect(el.fTarget, targetList);
+    fillSelect(el.fTarget, targetList, { label: '退所', options: retiredTargetList });
     fillSelect(el.fStaff, staffNameList);
     fillSelect(el.fTag, tagList);
     fillExcludeTagSelect();
@@ -5209,6 +5229,10 @@
   function pagerOptions() {
     if (!lastSearch || lastSearch.q.target || !lastSearch.records.length) return [];
     var names = targetList.slice();
+    var has = {};
+    lastSearch.records.forEach(function (r) { has[String(r.target || '')] = true; });
+    // 退所した人は、記録があるときだけ（マスタの順で）今いる人の後ろに
+    retiredTargetList.forEach(function (t) { if (has[t] && names.indexOf(t) === -1) names.push(t); });
     lastSearch.records.forEach(function (r) {
       var t = String(r.target || '');
       if (names.indexOf(t) === -1) names.push(t);
@@ -5240,7 +5264,7 @@
     names.forEach(function (t) {
       var o = document.createElement('option');
       o.value = t;
-      o.textContent = (t || '（対象者なし）') + '（' + (count[t] || 0) + '件' + (open[t] ? '・未申し送り' + open[t] : '') + '）';
+      o.textContent = (t ? targetLabel(t) : '（対象者なし）') + (t && retiredTargetList.indexOf(t) !== -1 && targetList.indexOf(t) === -1 ? '・退所' : '') + '（' + (count[t] || 0) + '件' + (open[t] ? '・未申し送り' + open[t] : '') + '）';
       el.pagerSelect.appendChild(o);
     });
     el.pagerSelect.value = pagerTarget;
