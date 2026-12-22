@@ -634,6 +634,21 @@
   @media (prefers-color-scheme: dark) { .pp-badge.night { background: #2d2840; color: #c2b8f0; } }
   .pp-body { white-space: pre-wrap; line-height: 1.8; font-size: .95rem; margin: 0; word-break: break-word; }
   .pp-empty { font-size: .84rem; color: var(--muted); }
+  .pp-io-entry .pp-btn { width: 100%; padding: 9px 14px; font-size: .9rem; }
+  .pp-io-entry .pp-note { margin-top: 6px; }
+  .io-modes { display: flex; gap: 6px; margin-bottom: 12px; }
+  .io-mode { flex: 1; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink); font-weight: 700; font-size: .95rem; }
+  .io-mode[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .io-form { display: grid; gap: 12px; max-width: 460px; }
+  .io-form label { display: grid; gap: 4px; font-size: .85rem; font-weight: 700; }
+  .io-form input[type=text], .io-form input[type=date], .io-form select { font: inherit; font-weight: 400; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); }
+  .io-form .io-check { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+  .io-preview { min-height: 1.2em; font-size: .88rem; color: var(--accent); font-weight: 700; margin: 0; }
+  .io-submit { padding: 12px; border-radius: 12px; background: var(--accent); color: #fff; font-weight: 700; font-size: 1rem; }
+  .io-submit.io-leave { background: #b4442b; }
+  .io-submit:disabled { opacity: .6; }
+  .io-msg { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #e6f4ea; color: #1e6b34; font-size: .88rem; font-weight: 700; }
+  .io-err { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: #fdecea; color: #a0281b; font-size: .88rem; font-weight: 700; }
   .pp-meta { margin-top: 10px; font-size: .72rem; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .pp-link { color: var(--accent); font-weight: 700; font-size: .76rem; text-decoration: underline; background: none; padding: 0; }
   .pp-edit textarea { width: 100%; min-height: 9rem; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); font: inherit; line-height: 1.8; resize: vertical; color: var(--ink); }
@@ -980,6 +995,10 @@
     <div class="pp-grid">
       <aside class="pp-side" id="ppSide">
         <div class="pp-night-note" id="ppNightNote" hidden>🌙 宿直用の画面です。メンバーのまとめを見ることだけできます。</div>
+        <div class="pp-card pp-io-entry" id="ppIoEntry" hidden>
+          <button type="button" class="pp-btn" data-pp-io>🏠 入退所の登録</button>
+          <div class="pp-note">入所・退所があったら、ここから登録します（利用者マスタは自動で直ります）。</div>
+        </div>
         <div class="pp-card">
           <input type="search" class="pp-search" id="ppSearch" placeholder="名前・ふりがなで探す" aria-label="メンバーを探す">
           <div id="ppList" style="margin-top:8px"></div>
@@ -1186,7 +1205,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxy30xc0';
+  var APP_BUILD = 'mxy463nf';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1677,7 +1696,7 @@
   var FN_TO_ACTION = {
     getBootstrap: 'bootstrap', getRecords: 'getRecords', addRecord: 'addRecord', updateRecord: 'updateRecord',
     deleteRecord: 'deleteRecord', toggleTranscribed: 'toggleTranscribed', searchRecords: 'searchRecords', uploadImage: 'uploadImage', getImage: 'getImage', getHandovers: 'getHandovers', setHandoverDone: 'setHandoverDone', addComment: 'addComment', updateComment: 'updateComment', deleteComment: 'deleteComment', getProgram: 'getProgram', saveProgramRow: 'saveProgramRow', saveProgramRows: 'saveProgramRows', saveProgramSlot: 'saveProgramSlot', exportKenbunCsv: 'exportKenbunCsv', markTranscribedBulk: 'markTranscribedBulk', kenbunImportPreview: 'kenbunImportPreview', kenbunImportCommit: 'kenbunImportCommit',
-    postToSlack: 'postToSlack', getSlackMembers: 'getSlackMembers', getSummary: 'getSummary', getSummaryHistory: 'getSummaryHistory', saveSummaryText: 'saveSummaryText', saveSummaryLayout: 'saveSummaryLayout'
+    postToSlack: 'postToSlack', getSlackMembers: 'getSlackMembers', getSummary: 'getSummary', getSummaryHistory: 'getSummaryHistory', saveSummaryText: 'saveSummaryText', saveSummaryLayout: 'saveSummaryLayout', admitMember: 'admitMember', leaveMember: 'leaveMember'
   };
 
   /** 画面側の呼び出し名（Googleログイン版と同じ）を、受付窓口の操作に変換する */
@@ -6900,6 +6919,7 @@
     editing: null,     // { id, baseAt, text, newVer, reason } 内容の編集中
     conflict: null,    // { id, latest } 先に別の人が直していたとき
     order: null,       // 項目と並びの編集中 [{ id, name, night }]
+    io: null,          // 入退所の登録フォーム（開いているとき）
     hist: {},          // 項目ID → { open, loading, list, inter: {} }
     tab: '',           // 表示している項目（タブ）の ID。空や消えた項目なら先頭
     saving: false
@@ -6948,6 +6968,15 @@
         '<small>' + (items.length ? escapeHtml(items.map(function (it) { return it.name; }).slice(0, 4).join('・')) + (items.length > 4 ? ' ほか' : '') + (night ? '' : '（' + filled + '/' + items.length + '）') : '項目なし') + '</small></button>';
     }).join('') || '<div class="pp-empty">見つかりません。</div>');
     el.ppNightNote.hidden = !night;
+    if (el.ppIoEntry) el.ppIoEntry.hidden = !ppIoAllowed();
+    if (pp.io && !ppIoAllowed()) pp.io = null;
+    // 右：入退所の登録（開いているとき）
+    if (pp.io) {
+      document.body.classList.add('pp-open');
+      el.ppMain.innerHTML = ppIoHtml();
+      ppIoSync();
+      return;
+    }
     // 右：選んだ利用者
     document.body.classList.toggle('pp-open', !!pp.sel);
     if (!d) { el.ppMain.innerHTML = '<div class="pp-card"><div class="pp-empty">読み込み中…</div></div>'; return; }
@@ -7191,10 +7220,165 @@
 
   function ppOpen(name) {
     if (pp.editing || pp.order) { if (!confirm('編集中の内容は保存されません。ほかのメンバーを開きますか？')) return; }
+    if (pp.io && pp.io.busy) return;
+    pp.io = null;
     pp.sel = name; pp.editing = null; pp.order = null; pp.conflict = null; pp.hist = {}; pp.tab = '';
     try { localStorage.setItem(PP_SEL_KEY, name); } catch (e) { /* 覚えられなくても動く */ }
     ppRender();
     window.scrollTo(0, 0);
+  }
+
+  // ---------- 入退所（CSV書き出しの職員だけ。利用者マスタはサーバーが直す） ----------
+
+  function ppIoAllowed() { return !!(ENABLE_CSV_EXPORT && canExportCsv && me && !isNight()); }
+
+  /** ふりがなの最初の文字から福祉見聞録のカナ行（Code.gs の kanaRowOf_ と同じ） */
+  function kanaRowOfKana(kana) {
+    var c = String(kana || '').trim().charAt(0);
+    if (!c) return '';
+    var code = c.charCodeAt(0);
+    if (code >= 0x30A1 && code <= 0x30F6) c = String.fromCharCode(code - 0x60);
+    var rows = [['ア', 'あいうえおぁぃぅぇぉゔ'], ['カ', 'かきくけこがぎぐげご'], ['サ', 'さしすせそざじずぜぞ'], ['タ', 'たちつてとだぢづでどっ'],
+      ['ナ', 'なにぬねの'], ['ハ', 'はひふへほばびぶべぼぱぴぷぺぽ'], ['マ', 'まみむめも'], ['ヤ', 'やゆよゃゅょ'], ['ラ', 'らりるれろ'], ['ワ', 'わをんゎ']];
+    for (var i = 0; i < rows.length; i++) if (rows[i][1].indexOf(c) !== -1) return rows[i][0];
+    return '';
+  }
+
+  function ioHalfDigits(s) { return String(s || '').trim().replace(/[０-９]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); }); }
+
+  /** 入所する人の名前の見本（Code.gs の memberNameOf_ と同じ） */
+  function ioMemberName(room, family) {
+    var f = String(family || '').replace(/[\s　]+/g, '');
+    if (f && !/(さん|様|体験者)$/.test(f)) f += 'さん';
+    return ioHalfDigits(room) + '　' + f;
+  }
+
+  /** 退所にできる人（部屋番号のある、今いる人。空室は除く） */
+  function ioLeaveChoices() {
+    return targetList.filter(function (t) { return /^[0-9０-９]+/.test(String(t).trim()) && !isVacantRoom(t); });
+  }
+
+  function ppIoOpen() {
+    if ((pp.editing || pp.order) && !confirm('編集中の内容は保存されません。入退所の登録を開きますか？')) return;
+    pp.editing = null; pp.order = null;
+    var today = localDateKey();
+    pp.io = { mode: 'admit', room: '', family: '', kana: '', kanaRow: '', kanaRowManual: false, inProgram: true, date: today, leaveName: '', leaveDate: today, busy: false, msg: '', err: '' };
+    ppRender();
+    window.scrollTo(0, 0);
+    var f = document.getElementById('ioRoom'); if (f) f.focus();
+  }
+
+  function ppIoHtml() {
+    var io = pp.io;
+    var kanaOpts = ['ア', 'カ', 'サ', 'タ', 'ナ', 'ハ', 'マ', 'ヤ', 'ラ', 'ワ', '無'];
+    var h = '<div class="pp-head"><button type="button" class="pp-back" data-io-close>← 一覧</button><h1>🏠 入退所の登録</h1><span class="grow"></span>' +
+      '<button type="button" class="pp-btn" data-io-close>閉じる</button></div>';
+    h += '<div class="pp-card io-card">' +
+      '<div class="io-modes" role="group" aria-label="登録の種類">' +
+        '<button type="button" class="io-mode" data-io-mode="admit" aria-pressed="' + (io.mode === 'admit') + '">入所</button>' +
+        '<button type="button" class="io-mode" data-io-mode="leave" aria-pressed="' + (io.mode === 'leave') + '">退所</button>' +
+      '</div>';
+    if (io.msg) h += '<p class="io-msg" role="status">' + escapeHtml(io.msg) + '</p>';
+    if (io.err) h += '<p class="io-err" role="alert">' + escapeHtml(io.err) + '</p>';
+    if (io.mode === 'admit') {
+      h += '<div class="io-form">' +
+        '<label>部屋番号<input type="text" id="ioRoom" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="例：104" value="' + escapeHtml(io.room) + '"></label>' +
+        '<label>名字<input type="text" id="ioFamily" maxlength="20" autocomplete="off" placeholder="例：山田（「さん」は自動で付きます）" value="' + escapeHtml(io.family) + '"></label>' +
+        '<label>ふりがな<input type="text" id="ioKana" maxlength="30" autocomplete="off" placeholder="例：やまだ" value="' + escapeHtml(io.kana) + '"></label>' +
+        '<label>見聞録カナ行<select id="ioKanaRow"><option value="">（ふりがなから自動）</option>' +
+          kanaOpts.map(function (k) { return '<option value="' + k + '"' + (io.kanaRow === k ? ' selected' : '') + '>' + (k === '無' ? '無（名前で探さない）' : k + '行') + '</option>'; }).join('') +
+        '</select></label>' +
+        '<label class="io-check"><input type="checkbox" id="ioInProgram"' + (io.inProgram ? ' checked' : '') + '> プログラムの名簿・メンバーのまとめに出す</label>' +
+        '<label>入所日<input type="date" id="ioDate" value="' + escapeHtml(io.date) + '"></label>' +
+        '<p class="io-preview" id="ioPreview"></p>' +
+        '<button type="button" class="io-submit" data-io-submit' + (io.busy ? ' disabled' : '') + '>' + (io.busy ? '登録中…' : '入所を登録する') + '</button>' +
+        '<p class="pp-note">利用者マスタの部屋の位置に行が足され、入力欄・プログラムの名簿に出ます。利用者IDは、見聞録CSVを書き出すときに自動で付きます。</p>' +
+      '</div>';
+    } else {
+      var choices = ioLeaveChoices();
+      h += '<div class="io-form">' +
+        '<label>退所する人<select id="ioLeaveName"><option value="">選んでください</option>' +
+          choices.map(function (t) { return '<option value="' + escapeHtml(t) + '"' + (io.leaveName === t ? ' selected' : '') + '>' + escapeHtml(t) + '</option>'; }).join('') +
+        '</select></label>' +
+        '<label>退所日<input type="date" id="ioLeaveDate" value="' + escapeHtml(io.leaveDate) + '"></label>' +
+        '<button type="button" class="io-submit io-leave" data-io-submit' + (io.busy ? ' disabled' : '') + '>' + (io.busy ? '登録中…' : '退所にする') + '</button>' +
+        '<p class="pp-note">利用者マスタの行は消さずに「退所」にチェックが付きます。入力欄・プログラム・朝MTGまとめに出なくなり、過去の記録は絞り込みの一覧の最後で見られます。部屋の人が全員退所なら「（空室）」が出ます。</p>' +
+      '</div>';
+    }
+    return h + '</div>';
+  }
+
+  /** 入力欄の値を pp.io に写し、カナ行の自動・見本の表示を直す（打っている途中は描き直さない） */
+  function ppIoSync() {
+    var io = pp.io; if (!io) return;
+    var v = function (id) { var n = document.getElementById(id); return n ? n.value : ''; };
+    if (io.mode === 'admit') {
+      io.room = v('ioRoom'); io.family = v('ioFamily'); io.kana = v('ioKana'); io.date = v('ioDate');
+      var cb = document.getElementById('ioInProgram'); io.inProgram = !!(cb && cb.checked);
+      var sel = document.getElementById('ioKanaRow');
+      if (sel) {
+        if (!io.kanaRowManual) sel.value = kanaRowOfKana(io.kana);
+        io.kanaRow = sel.value;
+      }
+      var pv = document.getElementById('ioPreview');
+      if (pv) {
+        var room = ioHalfDigits(io.room), fam = io.family.replace(/[\s　]+/g, '');
+        pv.textContent = /^\d{1,4}$/.test(room) && fam ? '「' + ioMemberName(room, fam) + '」として登録します' + (io.kanaRow ? '（見聞録カナ行：' + io.kanaRow + '）' : '') + '。' : '';
+      }
+    } else {
+      io.leaveName = v('ioLeaveName'); io.leaveDate = v('ioLeaveDate');
+    }
+  }
+
+  function ppIoSubmit() {
+    var io = pp.io; if (!io || io.busy) return;
+    ppIoSync();
+    io.err = ''; io.msg = '';
+    var fn, payload, ask;
+    if (io.mode === 'admit') {
+      var room = ioHalfDigits(io.room);
+      if (!/^\d{1,4}$/.test(room)) { io.err = '部屋番号を数字で入れてください。'; ppRender(); return; }
+      if (!io.family.replace(/[\s　]+/g, '')) { io.err = '名字を入れてください。'; ppRender(); return; }
+      if (!io.kana.replace(/[\s　]+/g, '')) { io.err = 'ふりがなを入れてください。'; ppRender(); return; }
+      if (!io.kanaRow) { io.err = '見聞録カナ行を選んでください（ふりがなから決められませんでした）。'; ppRender(); return; }
+      if (!io.date) { io.err = '入所日を入れてください。'; ppRender(); return; }
+      fn = 'admitMember';
+      payload = { room: room, family: io.family, kana: io.kana, kanaRow: io.kanaRow, inProgram: io.inProgram, date: io.date };
+      ask = '「' + ioMemberName(room, io.family) + '」の入所（' + io.date + '）を登録します。よろしいですか？';
+    } else {
+      if (!io.leaveName) { io.err = '退所する人を選んでください。'; ppRender(); return; }
+      if (!io.leaveDate) { io.err = '退所日を入れてください。'; ppRender(); return; }
+      fn = 'leaveMember';
+      payload = { name: io.leaveName, date: io.leaveDate };
+      ask = '「' + io.leaveName + '」を退所（' + io.leaveDate + '）にします。よろしいですか？\n（間違えたときは、利用者マスタのG列のチェックを外すと戻せます）';
+    }
+    if (!confirm(ask)) return;
+    io.busy = true; ppRender();
+    callServer(fn, payload, 60000).then(function (res) {
+      io.busy = false;
+      if (res && res.targets) {
+        targetList = res.targets;
+        retiredTargetList = res.retiredTargets || [];
+        populateSelect(el.targetSelect, targetList, true);
+        populateFilterSelects();
+        if (res.programMembers) { progMembers = res.programMembers; progPersist(); }
+        persistStore();
+      }
+      var today = localDateKey();
+      if (fn === 'admitMember') {
+        io.msg = '「' + res.name + '」の入所を登録しました。入力欄' + (payload.inProgram ? '・プログラムの名簿' : '') + 'に出ます。' + (res.vacantRetired ? '（部屋番号だけの空室の行は「退所」にしました）' : '');
+        io.room = ''; io.family = ''; io.kana = ''; io.kanaRow = ''; io.kanaRowManual = false; io.inProgram = true; io.date = today;
+      } else {
+        io.msg = '「' + res.name + '」を退所にしました。';
+        io.leaveName = ''; io.leaveDate = today;
+      }
+      ppRender();
+      ppLoad(true).catch(function () { /* 一覧は次に開いたときに読み直す */ });
+    }).catch(function (err) {
+      io.busy = false;
+      io.err = err && !err.isNetwork && !err.isTimeout && err.message ? err.message : '登録できませんでした。電波の良い場所で、もう一度押してください（「↻ 更新」で登録済みか確かめてから）。';
+      ppRender();
+    });
   }
 
   function initPeople() {
@@ -7203,8 +7387,16 @@
     el.ppList = document.getElementById('ppList');
     el.ppMain = document.getElementById('ppMain');
     el.ppNightNote = document.getElementById('ppNightNote');
+    el.ppIoEntry = document.getElementById('ppIoEntry');
     el.appPeopleBtn.addEventListener('click', function () { if (appMode !== 'people') setApp('people', true); });
     document.getElementById('ppSearch').addEventListener('input', function (e) { pp.query = e.target.value; ppRender(); });
+    // 入退所のフォーム：打つたびに見本とカナ行を直す（描き直さない）
+    document.getElementById('peopleView').addEventListener('input', function (e) { if (pp.io && e.target.closest('.io-form')) ppIoSync(); });
+    document.getElementById('peopleView').addEventListener('change', function (e) {
+      if (!pp.io || !e.target.closest('.io-form')) return;
+      if (e.target.id === 'ioKanaRow') pp.io.kanaRowManual = !!e.target.value;
+      ppIoSync();
+    });
     document.getElementById('peopleView').addEventListener('click', function (e) {
       var t = e.target.closest('button'); if (!t) return;
       var d = t.dataset;
@@ -7214,6 +7406,10 @@
         pp.sel = ''; pp.editing = null; pp.order = null; ppRender(); window.scrollTo(0, 0); return;
       }
       if (d.ppTab) return ppSelectTab(d.ppTab);
+      if (d.ppIo !== undefined) return ppIoOpen();
+      if (d.ioMode) { if (pp.io && !pp.io.busy) { ppIoSync(); pp.io.mode = d.ioMode; pp.io.msg = ''; pp.io.err = ''; ppRender(); } return; }
+      if (d.ioSubmit !== undefined) return ppIoSubmit();
+      if (d.ioClose !== undefined) { if (pp.io && pp.io.busy) return; pp.io = null; ppRender(); window.scrollTo(0, 0); return; }
       if (isNight()) return; // 宿直は見るだけ
       if (d.ppEdit) return ppStartEdit(d.ppEdit);
       if (d.ppCancel !== undefined) { pp.editing = null; pp.conflict = null; ppRender(); return; }
