@@ -320,6 +320,9 @@
   .op-btn.danger:hover { color: var(--danger); border-color: var(--danger); }
   .op-btn.save { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .locked-note { font-size: .72rem; color: var(--muted); opacity: .75; }
+  .tag-edit { margin: 4px 0 10px; padding: 10px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface-2); }
+  .tag-edit .hint { display: block; margin-bottom: 6px; }
+  .tag-edit .tag-row { margin-bottom: 8px; }
   .empty, .loading { margin: 40px 18px; text-align: center; color: var(--muted); font-size: .88rem; }
   .edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
   .banner { margin: 16px 18px 0; border-radius: 12px; padding: 10px 13px; font-size: .78rem; line-height: 1.6; }
@@ -1205,7 +1208,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxy463nf';
+  var APP_BUILD = 'mxzd9nqu';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1694,7 +1697,7 @@
   }
 
   var FN_TO_ACTION = {
-    getBootstrap: 'bootstrap', getRecords: 'getRecords', addRecord: 'addRecord', updateRecord: 'updateRecord',
+    getBootstrap: 'bootstrap', getRecords: 'getRecords', addRecord: 'addRecord', updateRecord: 'updateRecord', updateRecordTags: 'updateRecordTags',
     deleteRecord: 'deleteRecord', toggleTranscribed: 'toggleTranscribed', searchRecords: 'searchRecords', uploadImage: 'uploadImage', getImage: 'getImage', getHandovers: 'getHandovers', setHandoverDone: 'setHandoverDone', addComment: 'addComment', updateComment: 'updateComment', deleteComment: 'deleteComment', getProgram: 'getProgram', saveProgramRow: 'saveProgramRow', saveProgramRows: 'saveProgramRows', saveProgramSlot: 'saveProgramSlot', exportKenbunCsv: 'exportKenbunCsv', markTranscribedBulk: 'markTranscribedBulk', kenbunImportPreview: 'kenbunImportPreview', kenbunImportCommit: 'kenbunImportCommit',
     postToSlack: 'postToSlack', getSlackMembers: 'getSlackMembers', getSummary: 'getSummary', getSummaryHistory: 'getSummaryHistory', saveSummaryText: 'saveSummaryText', saveSummaryLayout: 'saveSummaryLayout', admitMember: 'admitMember', leaveMember: 'leaveMember'
   };
@@ -2440,6 +2443,15 @@
     flushQueue();
   }
 
+  /** タグの付け外しを送る（付けたもの add・外したもの remove だけ。送り直しても結果は同じ） */
+  function requestTagChange(item, add, remove) {
+    mutatePendingAddOrEnqueue(item.id, function (addOp) {
+      var t = (addOp.payload.tags || []).filter(function (x) { return remove.indexOf(x) === -1; });
+      add.forEach(function (x) { if (t.indexOf(x) === -1) t.push(x); });
+      addOp.payload.tags = sortTags(t);
+    }, 'tags', { id: item.id, dateKey: item.dateKey, add: add, remove: remove });
+  }
+
   function requestToggle(item, checked) {
     mutatePendingAddOrEnqueue(item.id, function (addOp) {
       addOp.payload.transcribed = checked;
@@ -2966,6 +2978,8 @@
       });
     } else if (op.type === 'delete') {
       promise = callServer('deleteRecord', Object.assign({}, op.payload, { logOp: op.opId }));
+    } else if (op.type === 'tags') {
+      promise = callServer('updateRecordTags', Object.assign({}, op.payload, { logOp: op.opId }));
     } else if (op.type === 'toggle') {
       promise = callServer('toggleTranscribed', op.payload);
     } else if (op.type === 'handover') {
@@ -3171,6 +3185,10 @@
         if (op.payload.writerEmail !== undefined) { map[op.id].writerEmail = op.payload.writerEmail; map[op.id].writerName = writerNameOf(op.payload.writerEmail); }
       } else if (op.type === 'delete') {
         delete map[op.id];
+      } else if (op.type === 'tags' && map[op.id]) {
+        var nt = (map[op.id].tags || []).filter(function (x) { return op.payload.remove.indexOf(x) === -1; });
+        op.payload.add.forEach(function (x) { if (nt.indexOf(x) === -1) nt.push(x); });
+        map[op.id] = Object.assign({}, map[op.id], { tags: sortTags(nt), _pending: true });
       } else if (op.type === 'toggle' && map[op.id]) {
         map[op.id] = Object.assign({}, map[op.id], { transcribed: op.payload.value, _pending: true });
       }
@@ -3963,9 +3981,10 @@
     li.className = 'entry' + (item._pending ? ' is-pending' : '') + (handoverDone ? ' handover-done' : '');
     var ops = '<button class="op-btn copy-btn">コピー</button>';
     if (slackChannels.length && !item._pending && !inHandover) ops += '<button class="op-btn slack-btn" title="この記録をSlackで全体に周知する">📢 周知</button>';
+    if (!item._pending && tagList.length) ops += '<button class="op-btn tags-btn" title="タグを付け外しする（だれの記録でもできます）">🏷 タグ</button>';
     ops += item.canEdit
       ? '<button class="op-btn edit-btn">編集</button><button class="op-btn danger del-btn">削除</button>'
-      : '<span class="locked-note">本人のみ編集可</span>';
+      : '<span class="locked-note">内容は本人のみ編集可</span>';
     li.innerHTML =
       '<div class="entry-time">' +
         (inHandover ? '<span class="md">' + escapeHtml(monthDayLabel(item.dateKey)) + '</span>' : '') +
@@ -4045,6 +4064,9 @@
       refreshClamp(card);
     });
 
+    var tagsBtn = card.querySelector('.tags-btn');
+    if (tagsBtn) tagsBtn.addEventListener('click', function () { openTagEdit(card, item, inResults); });
+
     if (item.canEdit) {
       card.querySelector('.edit-btn').addEventListener('click', function () {
         enterEditMode(card, item, inHandover ? afterHandoverEdit : inResults ? afterResultEdit : null);
@@ -4063,6 +4085,42 @@
       });
     }
     return li;
+  }
+
+  /**
+   * タグだけの付け外し（2026-12-23〜：だれの記録でもできる。内容の編集・削除は書いた本人だけ）。
+   * カードの中に小さな枠を開き、保存すると付け外しだけをサーバーへ送る。
+   */
+  function openTagEdit(card, item, inResults) {
+    if (card.querySelector('.tag-edit')) return;
+    editingId = item.id; // 開いている間は自動更新で作り直さない
+    var box = document.createElement('div');
+    box.className = 'tag-edit';
+    box.innerHTML = '<label class="hint">タグ（だれの記録でも付け外しできます）</label><div class="tag-row"></div>' +
+      '<div class="edit-actions"><button type="button" class="op-btn tag-cancel">キャンセル</button><button type="button" class="op-btn save tag-save">保存</button></div>';
+    var meta = card.querySelector('.entry-meta');
+    meta.parentNode.insertBefore(box, meta.nextSibling);
+    var sel = (item.tags || []).slice();
+    renderTagButtons(box.querySelector('.tag-row'), sel);
+    var close = function (changed) {
+      editingId = null;
+      if (inResults === 'handover') renderHandovers();
+      else if (inResults) renderResults();
+      else render();
+      if (changed) showToast('タグを変えました');
+    };
+    box.querySelector('.tag-cancel').addEventListener('click', function () { close(false); });
+    box.querySelector('.tag-save').addEventListener('click', function () {
+      var before = item.tags || [];
+      var add = sel.filter(function (t) { return before.indexOf(t) === -1; });
+      var remove = before.filter(function (t) { return sel.indexOf(t) === -1; });
+      if (!add.length && !remove.length) { close(false); return; }
+      item.tags = sortTags(sel); // 絞り込み結果・申し送りの枠の記録にもすぐ出す
+      editingId = null;
+      requestTagChange(item, add, remove);
+      close(true);
+    });
+    var first = box.querySelector('.tag-btn'); if (first) first.focus();
   }
 
   /** 申し送りの枠で編集を保存／キャンセルしたあと、枠を描き直す */
