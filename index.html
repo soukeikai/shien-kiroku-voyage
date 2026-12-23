@@ -1208,7 +1208,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxzd9nqu';
+  var APP_BUILD = 'mxzdovtb';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -2443,13 +2443,16 @@
     flushQueue();
   }
 
-  /** タグの付け外しを送る（付けたもの add・外したもの remove だけ。送り直しても結果は同じ） */
-  function requestTagChange(item, add, remove) {
+  /** タグの付け外し（付けたもの add・外したもの remove だけ。送り直しても結果は同じ）と、変えたときだけケース項目を送る */
+  function requestTagChange(item, add, remove, kase) {
+    var payload = { id: item.id, dateKey: item.dateKey, add: add, remove: remove };
+    if (kase) { payload.caseMajor = kase[0]; payload.caseMinor = kase[1]; }
     mutatePendingAddOrEnqueue(item.id, function (addOp) {
       var t = (addOp.payload.tags || []).filter(function (x) { return remove.indexOf(x) === -1; });
       add.forEach(function (x) { if (t.indexOf(x) === -1) t.push(x); });
       addOp.payload.tags = sortTags(t);
-    }, 'tags', { id: item.id, dateKey: item.dateKey, add: add, remove: remove });
+      if (kase) { addOp.payload.caseMajor = kase[0]; addOp.payload.caseMinor = kase[1]; }
+    }, 'tags', payload);
   }
 
   function requestToggle(item, checked) {
@@ -3189,6 +3192,7 @@
         var nt = (map[op.id].tags || []).filter(function (x) { return op.payload.remove.indexOf(x) === -1; });
         op.payload.add.forEach(function (x) { if (nt.indexOf(x) === -1) nt.push(x); });
         map[op.id] = Object.assign({}, map[op.id], { tags: sortTags(nt), _pending: true });
+        if (op.payload.caseMajor !== undefined) { map[op.id].caseMajor = op.payload.caseMajor; map[op.id].caseMinor = op.payload.caseMinor; }
       } else if (op.type === 'toggle' && map[op.id]) {
         map[op.id] = Object.assign({}, map[op.id], { transcribed: op.payload.value, _pending: true });
       }
@@ -3981,7 +3985,7 @@
     li.className = 'entry' + (item._pending ? ' is-pending' : '') + (handoverDone ? ' handover-done' : '');
     var ops = '<button class="op-btn copy-btn">コピー</button>';
     if (slackChannels.length && !item._pending && !inHandover) ops += '<button class="op-btn slack-btn" title="この記録をSlackで全体に周知する">📢 周知</button>';
-    if (!item._pending && tagList.length) ops += '<button class="op-btn tags-btn" title="タグを付け外しする（だれの記録でもできます）">🏷 タグ</button>';
+    if (!item._pending && tagList.length) ops += '<button class="op-btn tags-btn" title="タグと福祉見聞録のケース項目を変える（だれの記録でもできます）">🏷 タグ・ケース</button>';
     ops += item.canEdit
       ? '<button class="op-btn edit-btn">編集</button><button class="op-btn danger del-btn">削除</button>'
       : '<span class="locked-note">内容は本人のみ編集可</span>';
@@ -4097,27 +4101,34 @@
     var box = document.createElement('div');
     box.className = 'tag-edit';
     box.innerHTML = '<label class="hint">タグ（だれの記録でも付け外しできます）</label><div class="tag-row"></div>' +
+      '<div class="case-box"><label class="hint">福祉見聞録のケース項目</label><select class="tag-case"></select></div>' +
       '<div class="edit-actions"><button type="button" class="op-btn tag-cancel">キャンセル</button><button type="button" class="op-btn save tag-save">保存</button></div>';
     var meta = card.querySelector('.entry-meta');
     meta.parentNode.insertBefore(box, meta.nextSibling);
     var sel = (item.tags || []).slice();
-    renderTagButtons(box.querySelector('.tag-row'), sel);
+    var caseSel = box.querySelector('.tag-case');
+    renderTagButtons(box.querySelector('.tag-row'), sel, function () { updateAutoCaseOption(caseSel, sel); });
+    fillCaseSelect(caseSel, item.caseMajor, item.caseMinor, sel);
     var close = function (changed) {
       editingId = null;
       if (inResults === 'handover') renderHandovers();
       else if (inResults) renderResults();
       else render();
-      if (changed) showToast('タグを変えました');
+      if (changed) showToast('タグ・ケース項目を変えました');
     };
     box.querySelector('.tag-cancel').addEventListener('click', function () { close(false); });
     box.querySelector('.tag-save').addEventListener('click', function () {
       var before = item.tags || [];
       var add = sel.filter(function (t) { return before.indexOf(t) === -1; });
       var remove = before.filter(function (t) { return sel.indexOf(t) === -1; });
-      if (!add.length && !remove.length) { close(false); return; }
+      var kase = readCaseSelect(caseSel);
+      var oldCase = isDefaultCase(item.caseMajor, item.caseMinor) ? ['', ''] : [item.caseMajor, item.caseMinor];
+      var caseChanged = kase[0] !== oldCase[0] || kase[1] !== oldCase[1];
+      if (!add.length && !remove.length && !caseChanged) { close(false); return; }
       item.tags = sortTags(sel); // 絞り込み結果・申し送りの枠の記録にもすぐ出す
+      if (caseChanged) { item.caseMajor = kase[0]; item.caseMinor = kase[1]; }
       editingId = null;
-      requestTagChange(item, add, remove);
+      requestTagChange(item, add, remove, caseChanged ? kase : null);
       close(true);
     });
     var first = box.querySelector('.tag-btn'); if (first) first.focus();
