@@ -793,6 +793,44 @@
   .pg-btn.danger { background: transparent; color: var(--danger); padding-left: 0; }
   /* スマホ：様子・対応は下から出る小窓で書く（2026-12-02。名簿は動かさず、閉じたら元の位置） */
   .pg-row.pg-sheet-on { background: var(--accent-soft); }
+  /* 予定の読み込み（プログラム表 → 1か月分のプログラム名） */
+  body.plan-open { overflow: hidden; }
+  .plan { position: fixed; inset: 0; z-index: 60; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+  .plan-head, .plan-foot { background: var(--surface); padding: 10px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .plan-head { border-bottom: 1px solid var(--line); }
+  .plan-head h2 { margin: 0; font-size: 1.05rem; }
+  .plan-close { margin-left: auto; }
+  .plan-foot { border-top: 1px solid var(--line); justify-content: space-between; flex-wrap: nowrap; padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)); }
+  .plan-foot span { font-size: .82rem; line-height: 1.5; min-width: 0; }
+  .plan-foot .pg-btn { flex: none; font-size: .9rem; min-height: 44px; }
+  .plan-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 16px 40px; }
+  .plan-in { max-width: 860px; margin: 0 auto; }
+  .plan-msg { font-size: .84rem; color: var(--muted); line-height: 1.7; margin: 0 0 10px; }
+  .plan-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .plan-tabs button { font-size: .84rem; font-weight: 700; border-radius: 999px; padding: 8px 14px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+  .plan-tabs button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-soft-ink); border-color: var(--accent); }
+  .plan-week { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-bottom: 12px; }
+  .plan-day { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
+  .plan-day:first-child { border-top: none; }
+  .plan-lbl { font-size: .76rem; color: var(--muted); background: var(--surface-2); }
+  .plan-lbl span { padding: 3px 12px; }
+  .plan-date { padding: 10px 4px 10px 12px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plan-cell { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 56px; min-width: 0; padding: 8px 12px; border-left: 1px solid var(--line); border-radius: 0; background: none; color: var(--ink); text-align: left; font-weight: 600; font-size: .92rem; line-height: 1.4; overflow-wrap: anywhere; }
+  .plan-cell .none { color: var(--muted); font-weight: 400; }
+  .plan-cell .tag { font-size: .74rem; font-weight: 700; color: var(--accent); }
+  .plan-cell.chk { background: var(--pending-soft); }
+  .plan-cell.chk .tag { color: var(--pending); }
+  .plan-cell.on { box-shadow: inset 0 0 0 2px var(--accent); }
+  .plan-edit { grid-column: 1 / -1; background: var(--accent-soft); border-top: 1px solid var(--line); padding: 12px; display: grid; gap: 8px; }
+  .plan-edit label { font-size: .84rem; font-weight: 700; }
+  .plan-edit p { margin: 0; font-size: .78rem; line-height: 1.6; color: var(--accent-soft-ink); }
+  .plan-edit .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .plan-edit .pg-btn { min-height: 40px; background: var(--surface); }
+  .plan-edit .pg-btn.primary { background: var(--accent); }
+  /* 先の日付：プログラム名・担当だけ入れられる */
+  .pg-future { margin: 0; padding: 12px 14px; font-size: .84rem; line-height: 1.6; background: var(--accent-soft); color: var(--accent-soft-ink); }
+  .pg-list.future .pg-row { opacity: .5; }
+  .pg-plan-btn { margin-top: 12px; width: 100%; min-height: 44px; }
   .pg-veil { position: fixed; inset: 0; z-index: 60; background: rgba(43,42,37,.28); touch-action: none; }
   .pg-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 61; background: var(--surface); color: var(--ink); border-radius: 18px 18px 0 0; box-shadow: 0 -6px 24px rgba(0,0,0,.18);
     padding: 12px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
@@ -984,6 +1022,11 @@
     </div>
     <div class="digest-body" id="digestBody"></div>
   </div>
+  <div class="plan" id="planView" hidden role="dialog" aria-modal="true" aria-labelledby="planTitle">
+    <div class="plan-head"><h2 id="planTitle">📅 予定の読み込み</h2><button type="button" class="pg-btn plan-close" id="planClose">閉じる</button></div>
+    <div class="plan-body" id="planBody"></div>
+    <div class="plan-foot"><span id="planSum" role="status"></span><button type="button" class="pg-btn primary" id="planSave">この内容で保存</button></div>
+  </div>
   <div class="banner error" id="errorBanner" hidden></div>
   <div class="banner error conflict" id="conflictBanner" role="alert" hidden>
     <p id="conflictMsg"></p>
@@ -1034,6 +1077,7 @@
             <div class="pg-chips" id="pgStaff"></div>
             <div class="pg-done-row"><button type="button" class="pg-btn" id="pgInfoDone">閉じる</button></div>
           </details>
+          <button type="button" class="pg-btn pg-plan-btn" id="pgPlanBtn" title="プログラム表（エクセル）から、1か月分のプログラム名を読み込みます">📅 1か月の予定を読み込む</button>
         </div>
       </div>
       <div class="pg-main">
@@ -1208,7 +1252,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'mxzdovtb';
+  var APP_BUILD = 'my26s2i5';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -1698,7 +1742,7 @@
 
   var FN_TO_ACTION = {
     getBootstrap: 'bootstrap', getRecords: 'getRecords', addRecord: 'addRecord', updateRecord: 'updateRecord', updateRecordTags: 'updateRecordTags',
-    deleteRecord: 'deleteRecord', toggleTranscribed: 'toggleTranscribed', searchRecords: 'searchRecords', uploadImage: 'uploadImage', getImage: 'getImage', getHandovers: 'getHandovers', setHandoverDone: 'setHandoverDone', addComment: 'addComment', updateComment: 'updateComment', deleteComment: 'deleteComment', getProgram: 'getProgram', saveProgramRow: 'saveProgramRow', saveProgramRows: 'saveProgramRows', saveProgramSlot: 'saveProgramSlot', exportKenbunCsv: 'exportKenbunCsv', markTranscribedBulk: 'markTranscribedBulk', kenbunImportPreview: 'kenbunImportPreview', kenbunImportCommit: 'kenbunImportCommit',
+    deleteRecord: 'deleteRecord', toggleTranscribed: 'toggleTranscribed', searchRecords: 'searchRecords', uploadImage: 'uploadImage', getImage: 'getImage', getHandovers: 'getHandovers', setHandoverDone: 'setHandoverDone', addComment: 'addComment', updateComment: 'updateComment', deleteComment: 'deleteComment', getProgram: 'getProgram', saveProgramRow: 'saveProgramRow', saveProgramRows: 'saveProgramRows', saveProgramSlot: 'saveProgramSlot', getProgramPlan: 'getProgramPlan', saveProgramPlan: 'saveProgramPlan', exportKenbunCsv: 'exportKenbunCsv', markTranscribedBulk: 'markTranscribedBulk', kenbunImportPreview: 'kenbunImportPreview', kenbunImportCommit: 'kenbunImportCommit',
     postToSlack: 'postToSlack', getSlackMembers: 'getSlackMembers', getSummary: 'getSummary', getSummaryHistory: 'getSummaryHistory', saveSummaryText: 'saveSummaryText', saveSummaryLayout: 'saveSummaryLayout', admitMember: 'admitMember', leaveMember: 'leaveMember'
   };
 
@@ -2129,8 +2173,8 @@
     closeCal(); // 開いたままのカレンダーが前の日付を出し続けないように
     el.datePill.textContent = dateKeyLabel(shown);
     el.dateInput.value = shown;
-    el.dateInput.max = today;
-    el.nextDayBtn.disabled = shown >= today;
+    el.dateInput.max = maxDateKey();
+    el.nextDayBtn.disabled = shown >= maxDateKey();
     el.todayBtn.hidden = shown === today;
     el.composeTitle.textContent = isToday ? '新しい記録' : '新しい記録（' + dateKeyLabel(viewDateKey) + ' に追加）';
     el.composeTitle.className = isToday ? '' : 'is-past';
@@ -2187,7 +2231,7 @@
       e.preventDefault();
       e.stopPropagation();
       var next = shiftDateKey(key, delta);
-      if (next > localDateKey()) return;
+      if (next > maxDateKey()) return;
       if (next.slice(0, 7) !== calMonth) { calMonth = next.slice(0, 7); renderCal(); }
       var nb = calPop.querySelector('[data-day="' + next + '"]');
       if (nb) nb.focus();
@@ -2223,7 +2267,7 @@
     var html = '<div class="cal-head">' +
       '<button type="button" class="cal-nav" data-cal="prev" aria-label="前の月">‹</button>' +
       '<span class="cal-title">' + y + '年' + m + '月</span>' +
-      '<button type="button" class="cal-nav" data-cal="next" aria-label="次の月"' + (calMonth >= today.slice(0, 7) ? ' disabled' : '') + '>›</button>' +
+      '<button type="button" class="cal-nav" data-cal="next" aria-label="次の月"' + (calMonth >= maxDateKey().slice(0, 7) ? ' disabled' : '') + '>›</button>' +
       '</div><div class="cal-grid" role="grid">';
     html += '日月火水木金土'.split('').map(function (w, i) {
       return '<span class="cal-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : '') + '">' + w + '</span>';
@@ -2233,7 +2277,7 @@
       var key = calMonth + '-' + pad2(d), wd = (first + d - 1) % 7;
       html += '<button type="button" class="cal-day' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (key === today ? ' today' : '') + '"' +
         ' data-day="' + key + '" aria-label="' + escapeHtml(dateKeyLabel(key)) + '" aria-selected="' + (key === sel) + '"' +
-        ' tabindex="' + (key === sel ? '0' : '-1') + '"' + (key > today ? ' disabled' : '') + '>' + d + '</button>';
+        ' tabindex="' + (key === sel ? '0' : '-1') + '"' + (key > maxDateKey() ? ' disabled' : '') + '>' + d + '</button>';
     }
     html += '</div><div class="cal-foot">' +
       '<button type="button" data-cal="yday">昨日</button>' +
@@ -2244,6 +2288,15 @@
   /** 上の日付の段に出す日付（プログラム記録を開いているときはプログラムの日付） */
   function shownDateKey() { return appMode === 'prog' ? (progDateKey || viewDateKey) : viewDateKey; }
 
+  /** 選べる最後の日。プログラムは予定（プログラム名・担当）を先に入れられるよう翌月末まで。支援記録は今日まで */
+  function maxDateKey() { return appMode === 'prog' ? progLastKey() : localDateKey(); }
+  function progLastKey() {
+    var t = localDateKey(), d = new Date(Number(t.slice(0, 4)), Number(t.slice(5, 7)) + 1, 0);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  /** 開いているプログラムの日が、まだ来ていない日か（出欠・様子・振り返りは入れられない） */
+  function progIsFuture() { return (prog.dateKey || '') > localDateKey(); }
+
   /** 日付の段の操作：開いている画面の日付だけを変える */
   function changeDate(key, byUser) {
     if (appMode === 'prog') changeProgDate(key, byUser); else changeViewDate(key, byUser);
@@ -2252,7 +2305,7 @@
   /** プログラム記録の日付を切り替える（支援記録の日付は変えない） */
   function changeProgDate(key, byUser) {
     var today = localDateKey();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key > today) { updateDateUI(); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || key > progLastKey()) { updateDateUI(); return; }
     progPickedDate = !!byUser && key !== today;
     if (key === progDateKey) { updateDateUI(); return; }
     progDateKey = key;
@@ -6200,7 +6253,8 @@
     if (appMode !== 'prog') return;
     var v = progView(), slot = prog.slot, s = v.slots[slot];
     el.pgSlotBtns.forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.slot === slot ? 'true' : 'false'); });
-    if (el.pgCsvBtn) el.pgCsvBtn.hidden = !progCsvAllowed(); // 見聞録用プログラムCSV（アプリ版・許可された職員だけ）
+    var future = progIsFuture();
+    if (el.pgCsvBtn) el.pgCsvBtn.hidden = !progCsvAllowed() || future; // 見聞録用プログラムCSV（アプリ版・許可された職員だけ）
 
     // 枠の情報（決まったら1行に畳む）
     var infoKey = prog.dateKey + '|' + slot;
@@ -6247,6 +6301,9 @@
     if (document.activeElement !== el.pgReview && !prog.reviewDirty) el.pgReview.value = s.review;
     el.pgReviewWho.textContent = s._pending ? '送信待ち' : (s.by ? '最後に保存：' + s.by + (s.at ? ' ' + s.at : '') : '');
     el.pgReviewSave.hidden = !prog.reviewDirty;
+    el.pgReview.disabled = future;
+    el.pgReview.placeholder = future ? '当日になってから書けます' : 'プログラム全体の振り返り';
+    el.pgList.classList.toggle('future', future);
 
     // 一覧（入力中は作り直さない。入力が終わったら描き直す）
     if (progTypingInList()) { prog.listDirty = true; return; }
@@ -6259,7 +6316,8 @@
         : '<p class="pg-empty-list">プログラムの名簿がまだありません。管理者が利用者マスタのB列「プログラム（並び順）」に数字を入れると、ここに並びます。</p>';
       // 臨時の参加者：名前を自由に入力して追加（何人でも）。利用者マスタの名前は候補として出す（空き部屋・体験者・業務連絡などは出さない）
       var others = targetList.filter(function (t) { return list.indexOf(t) === -1 && !/^\d+[\s　]*$/.test(t) && !/体験者|業務連絡|申し送り/.test(t); });
-      html += '<div class="pg-add"><input type="text" class="pg-input" id="pgAddName" value="' + escapeHtml(progAddDraft) + '" list="pgAddList" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="＋ 臨時の参加者（名前を入力）" aria-label="臨時の参加者の名前">' +
+      if (future) html = '<p class="pg-future">先の日付です。プログラム名と担当職員を入れておけます。出欠・様子・振り返りは、当日になってから入力できます。</p>' + html;
+      else html += '<div class="pg-add"><input type="text" class="pg-input" id="pgAddName" value="' + escapeHtml(progAddDraft) + '" list="pgAddList" maxlength="40" autocomplete="off" enterkeyhint="done" placeholder="＋ 臨時の参加者（名前を入力）" aria-label="臨時の参加者の名前">' +
         '<datalist id="pgAddList">' + others.map(function (t) { return '<option value="' + escapeHtml(t) + '">'; }).join('') + '</datalist>' +
         '<button type="button" class="pg-btn" data-act="add">追加</button></div>';
     }
@@ -6275,6 +6333,187 @@
       }
     });
     prog.flash = {};
+  }
+
+  // ----- 予定の読み込み（プログラム表のエクセル → 1か月分のプログラム名。2026-12-23） -----
+  // サーバーが表を読むだけで開き、確認画面に並べる。もう入っている名前は残し、空いている枠だけに表の名前を入れておく。
+  var PLAN_TIMEOUT_MS = 120000; // 大きな表を開くので、ふだんより長く待つ
+  var PLAN_NOTES = { shape: '図形の文字から', near: '打ち間違い？', stack: '上下に2つ', many: '3つ以上', weekday: '曜日が合わない', changed: '表で変わった' };
+  var plan = { month: '', cells: [], open: -1, only: false, seq: 0, loading: false, saving: false, error: '', msg: '', done: false };
+
+  function planNorm(v) { return String(v || '').replace(/\//g, '／'); }
+  /** 入力した名前を整える。「／」で2つに分けると選択制、3つ以上は1つの名前にまとめる */
+  function planTidy(v) {
+    var p = String(v || '').split(/[\/／]/).map(function (x) { return x.replace(/[\s　]+/g, ' ').trim(); }).filter(String);
+    p = p.filter(function (x, i) { return p.indexOf(x) === i; });
+    return p.join(p.length > 2 ? '・' : '／');
+  }
+  function planMonths() { return [localDateKey().slice(0, 7), progLastKey().slice(0, 7)]; }
+  function planCell(it) {
+    var c = { dateKey: it.dateKey, slot: it.slot, src: it.name, cur: it.cur, imported: it.imported, fix: it.fix || '', note: '', val: it.name, kept: false, hand: false };
+    if (planNorm(it.cur) === planNorm(it.name)) { c.val = it.cur; return c; }
+    if (it.cur || it.imported) {
+      if (it.cur === it.imported && it.name) c.note = 'changed'; // 前に読み込んだまま直していない枠：表の新しい名前にする
+      else { c.val = it.cur; c.kept = true; return c; }           // 手で入れた・直した枠：そのまま残す
+    }
+    if (it.note) c.note = it.note;
+    return c;
+  }
+  /** 保存で変わる枠か（表の名前をわざと消した枠も、次に読み込んだとき戻らないように送る） */
+  function planChanged(c) { return planNorm(c.val) !== planNorm(c.cur) || (c.hand && !c.val && !c.cur && !!c.src && !c.imported); }
+  function planOpen() {
+    if (!me || isNight()) return;
+    if (progQueue.some(function (q) { return q.kind === 'slot'; })) { showToast('保存中の変更があります。少し待ってから押してください'); progFlush(); return; }
+    el.planView.hidden = false;
+    document.body.classList.add('plan-open');
+    var shown = (prog.dateKey || '').slice(0, 7), months = planMonths();
+    // 月の後半は来月、前半は今月から（先の日付を開いているときは、その月）
+    planLoad(shown === months[1] || Number(localDateKey().slice(8)) >= 16 ? months[1] : months[0]);
+    el.planClose.focus();
+  }
+  function planEdited() { return plan.cells.some(function (c) { return c.hand; }); }
+  function planDiscardOk() { return !planEdited() || window.confirm('直した内容がまだ保存されていません。保存せずに続けますか？'); }
+  function planClose() {
+    if (plan.saving || !planDiscardOk()) return;
+    plan.seq++; plan.cells = [];
+    el.planView.hidden = true;
+    document.body.classList.remove('plan-open');
+    el.pgPlanBtn.focus({ preventScroll: true });
+  }
+  function planLoad(month) {
+    var seq = ++plan.seq;
+    plan.month = month; plan.cells = []; plan.open = -1; plan.only = false; plan.loading = true; plan.error = ''; plan.msg = '';
+    planRender();
+    callServer('getProgramPlan', { month: month }, PLAN_TIMEOUT_MS).then(function (res) {
+      if (seq !== plan.seq) return;
+      if (!res || res.ok === false) throw res || {};
+      plan.loading = false; plan.fileName = res.fileName;
+      plan.cells = res.items.map(planCell);
+      planRender();
+    }).catch(function (err) {
+      if (seq !== plan.seq) return;
+      plan.loading = false;
+      plan.error = err && (err.isNetwork || err.isTimeout) ? '通信できませんでした。電波の良い場所で「表を読み直す」を押してください。' : String((err && (err.error || err.message)) || '表を読み込めませんでした。');
+      planRender();
+    });
+  }
+  function planCellHtml(i) {
+    var c = plan.cells[i], tag = c.note ? PLAN_NOTES[c.note] : c.kept ? '入力済みのまま' : c.hand ? '手で直した' : /／/.test(c.val) ? '選択制' : '';
+    return '<button type="button" class="plan-cell' + (c.note ? ' chk' : '') + (plan.open === i ? ' on' : '') + '" data-plan="' + i + '" aria-expanded="' + (plan.open === i) + '" aria-label="' +
+      escapeHtml(dateKeyLabel(c.dateKey) + ' ' + PROG_SLOT_LABEL[c.slot] + '：' + (c.val || '空欄')) + '">' +
+      (c.val ? escapeHtml(c.val) : '<span class="none">空欄</span>') + (tag ? '<span class="tag">' + tag + '</span>' : '') + '</button>';
+  }
+  function planEditHtml(i) {
+    var c = plan.cells[i];
+    return '<div class="plan-edit"><label for="planName">' + escapeHtml(dateKeyLabel(c.dateKey) + ' ' + PROG_SLOT_LABEL[c.slot]) + 'のプログラム名</label>' +
+      '<input type="text" class="pg-input" id="planName" maxlength="100" autocomplete="off" enterkeyhint="done" value="' + escapeHtml(c.val) + '">' +
+      '<p>「／」で2つに区切ると選択制になります（例：脳トレ／図書館）。' + (c.kept && c.src ? '表では「' + escapeHtml(c.src) + '」です。' : '') + '</p><div class="row">' +
+      '<button type="button" class="pg-btn primary" data-plan-do="ok">決定</button>' +
+      (c.note === 'near' ? '<button type="button" class="pg-btn" data-plan-do="fix">「' + escapeHtml(c.fix) + '」に直す</button>' : '') +
+      (c.note ? '<button type="button" class="pg-btn" data-plan-do="asis">このままでよい</button>' : '') +
+      (c.src && planNorm(c.src) !== planNorm(c.val) ? '<button type="button" class="pg-btn" data-plan-do="src">表の「' + escapeHtml(c.src) + '」にする</button>' : '') +
+      (c.cur && planNorm(c.cur) !== planNorm(c.val) ? '<button type="button" class="pg-btn" data-plan-do="cur">今の「' + escapeHtml(c.cur) + '」のまま</button>' : '') +
+      '<button type="button" class="pg-btn" data-plan-do="close">閉じる</button></div></div>';
+  }
+  function planRender() {
+    var months = planMonths(), need = plan.cells.filter(function (c) { return c.note; }).length;
+    var html = '<div class="plan-in"><div class="plan-tabs" role="group" aria-label="月">' + months.map(function (m) {
+      return '<button type="button" data-plan-month="' + m + '" aria-pressed="' + (m === plan.month) + '">' + Number(m.slice(5)) + '月</button>';
+    }).join('') + '<button type="button" data-plan-reload="1">↻ 表を読み直す</button></div>';
+    if (plan.loading) html += '<p class="plan-msg">プログラム表を読んでいます…（10秒ほどかかることがあります）</p>';
+    else if (plan.error) html += '<p class="plan-msg" role="alert">' + escapeHtml(plan.error) + '</p>';
+    else {
+      var kept = plan.cells.filter(function (c) { return c.kept; }).length;
+      html += '<p class="plan-msg">「' + escapeHtml(plan.fileName || '') + '」から読み取りました。枠を押すと直せます。' +
+        (kept ? 'もう入っている' + kept + '枠は、表と違っていてもそのまま残します。' : '') + '表にない土日は、その日の画面で入れてください。</p>' +
+        '<div class="plan-tabs"><button type="button" data-plan-only="0" aria-pressed="' + !plan.only + '">すべて</button><button type="button" data-plan-only="1" aria-pressed="' + plan.only + '">確認が必要 ' + need + '</button></div>';
+      var byDay = {}, days = [], wk = null, any = false;
+      plan.cells.forEach(function (c, i) { if (!byDay[c.dateKey]) { byDay[c.dateKey] = {}; days.push(c.dateKey); } byDay[c.dateKey][c.slot] = i; });
+      days.forEach(function (k) {
+        var ix = [byDay[k].AM, byDay[k].PM].filter(function (i) { return i !== undefined; }), opened = ix.indexOf(plan.open) !== -1;
+        if (plan.only && !opened && !ix.some(function (i) { return plan.cells[i].note; })) return;
+        any = true;
+        var d = new Date(k.replace(/-/g, '/')), w = Math.floor((d.getDate() + 6 - (d.getDay() + 6) % 7) / 7);
+        if (w !== wk) { html += (wk === null ? '' : '</div>') + '<div class="plan-week"><div class="plan-day plan-lbl"><span></span><span>午前</span><span>午後</span></div>'; wk = w; }
+        html += '<div class="plan-day"><div class="plan-date">' + d.getDate() + '（' + '日月火水木金土'.charAt(d.getDay()) + '）</div>' +
+          ['AM', 'PM'].map(function (sl) { return byDay[k][sl] === undefined ? '<span></span>' : planCellHtml(byDay[k][sl]); }).join('') + (opened ? planEditHtml(plan.open) : '') + '</div>';
+      });
+      if (wk !== null) html += '</div>';
+      if (!any) html += '<p class="plan-msg">' + (plan.cells.length ? '確認が必要な枠はもうありません。' : 'この月の表に、日付が見つかりませんでした。') + '</p>';
+    }
+    el.planBody.innerHTML = html + '</div>';
+    var n = plan.cells.filter(planChanged).length;
+    el.planSave.disabled = plan.loading || plan.saving || !n;
+    el.planSave.textContent = plan.saving ? '保存しています…' : 'この内容で保存';
+    el.planSum.textContent = plan.loading || plan.error ? '' : (plan.msg || (n ? n + '枠を保存します' + (need ? '（確認が必要な枠が' + need + 'つあります）' : '') : '新しく保存する枠はありません'));
+  }
+  function planPut(i, v) {
+    var c = plan.cells[i];
+    v = planTidy(v);
+    if (planNorm(v) !== planNorm(c.val)) { c.val = v; c.kept = false; c.hand = planNorm(v) !== planNorm(c.src); }
+    c.note = '';
+  }
+  function planSave() {
+    var list = plan.cells.filter(planChanged), seq = plan.seq;
+    if (!list.length || plan.saving) return;
+    plan.saving = true; plan.open = -1; plan.msg = '';
+    planRender();
+    callServer('saveProgramPlan', { month: plan.month, items: list.map(function (c) { return { dateKey: c.dateKey, slot: c.slot, name: c.val, plan: c.src, base: c.cur }; }) }, PLAN_TIMEOUT_MS).then(function (res) {
+      if (!res || res.ok === false) throw res || {};
+      plan.saving = false;
+      if (seq !== plan.seq) return;
+      var skip = {};
+      (res.skipped || []).forEach(function (x) { skip[x.dateKey + x.slot] = x; });
+      list.forEach(function (c) {
+        var x = skip[c.dateKey + c.slot];
+        if (x) { c.val = c.cur = x.name; c.kept = true; } else { c.cur = c.val; c.imported = c.src; }
+        c.note = ''; c.hand = false;
+      });
+      plan.msg = Number(plan.month.slice(5)) + '月の' + res.saved + '枠を保存しました' + ((res.skipped || []).length ? '。ほかの職員が先に変えた' + res.skipped.length + '枠は、そのまま残しました' : '');
+      planRender();
+      progLoad(true).catch(function () { /* 次の見回りで */ });
+    }).catch(function (err) {
+      plan.saving = false;
+      plan.msg = err && (err.isNetwork || err.isTimeout) ? '保存できたか確かめられませんでした。「表を読み直す」で今の内容を確かめてください' : String((err && (err.error || err.message)) || '保存できませんでした。');
+      planRender();
+    });
+  }
+  function initPlan() {
+    ['planView', 'planBody', 'planSum', 'planSave', 'planClose', 'pgPlanBtn'].forEach(function (id) { el[id] = document.getElementById(id); });
+    el.pgPlanBtn.addEventListener('click', planOpen);
+    el.planClose.addEventListener('click', planClose);
+    el.planSave.addEventListener('click', planSave);
+    el.planBody.addEventListener('click', function (e) {
+      var b = e.target.closest('button'), d = b && b.dataset, i = plan.open;
+      if (!b || plan.saving) return;
+      plan.msg = '';
+      if (d.planMonth) { if (d.planMonth !== plan.month && planDiscardOk()) planLoad(d.planMonth); return; }
+      if (d.planReload) { if (planDiscardOk()) planLoad(plan.month); return; }
+      if (d.planOnly) { plan.only = d.planOnly === '1'; plan.open = -1; }
+      if (d.plan) {
+        plan.open = i === Number(d.plan) ? -1 : Number(d.plan);
+        planRender();
+        var inp = document.getElementById('planName');
+        if (inp) inp.focus({ preventScroll: true });
+        return;
+      }
+      if (d.planDo) {
+        var c = plan.cells[i];
+        if (d.planDo === 'ok') planPut(i, document.getElementById('planName').value);
+        if (d.planDo === 'fix') planPut(i, c.fix);
+        if (d.planDo === 'asis') c.note = '';
+        if (d.planDo === 'src') { c.val = c.src; c.kept = c.hand = false; c.note = ''; }
+        if (d.planDo === 'cur') { c.val = c.cur; c.kept = true; c.hand = false; c.note = ''; }
+        plan.open = -1;
+      }
+      planRender();
+    });
+    el.planView.addEventListener('keydown', function (e) {
+      if (e.isComposing) return;
+      if (e.target.id === 'planName' && e.key === 'Enter') { e.preventDefault(); planPut(plan.open, e.target.value); plan.open = -1; plan.msg = ''; planRender(); }
+      else if (e.key === 'Escape') { e.preventDefault(); if (plan.open !== -1) { plan.open = -1; planRender(); } else planClose(); }
+      if (e.altKey || e.ctrlKey) e.stopPropagation(); // 後ろの画面のショートカットを動かさない
+    });
   }
 
   /** 「101　舟久保さん」→ 部屋番号と名前に分ける（名簿では名前を大きく出す） */
@@ -6813,6 +7052,13 @@
     el.pgCsvBtn = document.getElementById('pgCsvBtn');
     el.pgCsvBtn.addEventListener('click', progExportCsv);
 
+    // 先の日付では、出欠・様子の操作を受け付けない（ほかの処理より先に止める）
+    el.pgList.addEventListener('click', function (e) {
+      if (!progIsFuture()) return;
+      e.stopPropagation(); e.preventDefault();
+      showToast('出欠や様子は、当日になってから入力できます');
+    }, true);
+    initPlan();
     // 一覧の操作
     el.pgList.addEventListener('input', function (e) {
       if (e.target.id === 'pgAddName') { progAddDraft = e.target.value; return; }
