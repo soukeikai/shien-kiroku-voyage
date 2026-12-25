@@ -1252,7 +1252,7 @@
   var CALL_TIMEOUT_MS = 40000; // Apps Script側の応答が遅いことがあるため、短すぎる誤判定を避ける
   // 画像の記録はアプリ版（PWA）だけで使う（画像の送受信は受付窓口経由のため。Googleログイン版では表示のみの案内）
   var ENABLE_IMAGES = true;
-  var APP_BUILD = 'my26s2i5';
+  var APP_BUILD = 'my28fll3';
   var ENABLE_CSV_EXPORT = true; // 福祉見聞録へのCSV書き出し（アプリ版だけ true。mkpwa.js が置き換える）
   var MAX_IMAGES = 4;
   var IMAGE_MAX_SIDE = 1600;     // 送る画像の長い辺（px）
@@ -6353,8 +6353,9 @@
     var c = { dateKey: it.dateKey, slot: it.slot, src: it.name, cur: it.cur, imported: it.imported, fix: it.fix || '', note: '', val: it.name, kept: false, hand: false };
     if (planNorm(it.cur) === planNorm(it.name)) { c.val = it.cur; return c; }
     if (it.cur || it.imported) {
-      if (it.cur === it.imported && it.name) c.note = 'changed'; // 前に読み込んだまま直していない枠：表の新しい名前にする
-      else { c.val = it.cur; c.kept = true; return c; }           // 手で入れた・直した枠：そのまま残す
+      // 前に読み込んだまま直していない枠は、表の新しい名前にする。昨日までの日は、名前が入っていれば表が変わっても残す（2026-12-25）
+      if (it.cur === it.imported && it.name && it.dateKey >= localDateKey()) c.note = 'changed';
+      else { c.val = it.cur; c.kept = true; return c; }           // 手で入れた・直した枠、過去の枠：そのまま残す
     }
     if (it.note) c.note = it.note;
     return c;
